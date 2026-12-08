@@ -13,10 +13,11 @@
 </head>
 <body>
 <div id="app">
- <div class="bar"><button id="pnew">New project</button><button id="popen">Projects</button><button id="pscene">Scenes</button><button id="psave">Save version</button><button id="pver">Versions</button><button id="pexp">Backup</button><button id="pimp">Import</button><button id="passet">Assets</button><button id="pset">Settings</button><button id="pcloud">Cloud</button><span id="status" role="status"></span><input id="file" type="file" accept=".json" hidden></div>
+ <div class="bar"><button data-toggle="files">File</button><button data-toggle="outliner">Outliner</button><button data-toggle="props">Properties</button><span id="status" role="status"></span></div>
+ <div class="bar" id="files" hidden><button id="pnew">New project</button><button id="popen">Projects</button><button id="pscene">Scenes</button><button id="psave">Save version</button><button id="pver">Versions</button><button id="pexp">Backup</button><button id="pimp">Import</button><button id="passet">Assets</button><button id="pset">Settings</button><button id="pcloud">Cloud</button><input id="file" type="file" accept=".json" hidden></div>
  <dialog id="panel"><div id="list"></div><button id="pclose">Close</button></dialog>
  <div class="bar" id="adds" aria-label="Add object"></div>
- <div id="view"><div id="info"></div></div>
+ <div id="view"><div id="outliner" aria-label="Outliner" hidden></div><div id="info"></div></div>
  <div class="dock">
   <div id="tl"><div id="track" aria-label="Timeline"><div id="head"></div></div></div>
   <div class="bar">
@@ -32,7 +33,7 @@
    <input type="color" id="color" aria-label="Color">
    <button id="dup">Duplicate</button><button id="del">Delete</button><button id="undo">Undo</button><button id="redo" disabled>Redo</button><button id="home">Reset view</button><button id="clear">Clear scene</button>
   </div>
-  <div id="axes"></div>
+  <div id="props"><div id="axes"></div></div>
  </div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
