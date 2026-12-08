@@ -15,7 +15,7 @@ const nums=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(Number.isFinite);
 const poseOk=p=>p&&nums(p.p,3)&&nums(p.r,3)&&nums(p.s,3)&&typeof p.c==='string';
 function check(s){
  const o=JSON.parse(s);
- if(!o||!Array.isArray(o.list)||!o.list.every(m=>poseOk(m)&&api.types.includes(m.t)&&(m.k||[]).every(k=>poseOk(k)&&Number.isFinite(k.t)))
+ if(!o||!Array.isArray(o.list)||!o.list.every(m=>poseOk(m)&&api.types.includes(m.t)&&(!m.mesh||Array.isArray(m.mesh.v)&&m.mesh.v.length%3===0&&m.mesh.v.every(Number.isFinite)&&Array.isArray(m.mesh.f)&&m.mesh.f.every(i=>Number.isInteger(i)&&i>=0&&i<m.mesh.v.length/3))&&(m.k||[]).every(k=>poseOk(k)&&Number.isFinite(k.t)))
   ||!(o.camKeys||[]).every(k=>nums(k.g,3)&&[k.t,k.a,k.b,k.d].every(Number.isFinite)))throw new Error('Invalid project data');
  return s}
 const empty=()=>JSON.stringify({count:0,dur:5,camKeys:[],sel:-1,list:[]});
