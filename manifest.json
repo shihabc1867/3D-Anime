@@ -1,2 +1,1 @@
-{"name":"থ্রিডি স্টুডিও","short_name":"৩ডি স্টুডিও","start_url":"./","scope":"./","display":"standalone","background_color":"#1b1e24","theme_color":"#252a33",
-"icons":[{"src":"icon-192.png","sizes":"192x192","type":"image/png"},{"src":"icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}
+{"name": "3D Studio", "short_name": "3D Studio", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#1b1e24", "theme_color": "#252a33", "icons": [{"src": "icon-192.png", "sizes": "192x192", "type": "image/png"}, {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]}
