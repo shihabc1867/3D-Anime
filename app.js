@@ -1,8 +1,8 @@
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 (function(){
 const $=s=>document.querySelector(s),info=$('#info');
-if(!window.THREE){info.textContent='৩ডি লাইব্রেরি লোড হয়নি। প্রথমবার ইন্টারনেট চালু রেখে খুলুন।';return}
-let renderer;try{renderer=new THREE.WebGLRenderer({antialias:true})}catch(e){info.textContent='এই ব্রাউজারে ৩ডি চলছে না। Chrome দিয়ে খুলুন।';return}
+if(!window.THREE){info.textContent='3D library did not load. Go online for the first launch.';return}
+let renderer;try{renderer=new THREE.WebGLRenderer({antialias:true})}catch(e){info.textContent='3D is not available in this browser. Try Chrome.';return}
 const view=$('#view');renderer.setPixelRatio(Math.min(devicePixelRatio,2));view.appendChild(renderer.domElement);
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x1b1e24);
 const camera=new THREE.PerspectiveCamera(50,1,.1,500);
@@ -11,12 +11,12 @@ const sun=new THREE.DirectionalLight(0xffffff,.7);sun.position.set(5,10,6);scene
 scene.add(new THREE.GridHelper(20,20,0x5a6478,0x333a46));scene.add(new THREE.AxesHelper(3));
 const outline=new THREE.BoxHelper(new THREE.Object3D(),0xffa53d);outline.visible=false;scene.add(outline);
 const TYPES={
- box:['কিউব',()=>new THREE.BoxGeometry(1,1,1),.5],
- sphere:['গোলক',()=>new THREE.SphereGeometry(.6,32,20),.6],
- cylinder:['সিলিন্ডার',()=>new THREE.CylinderGeometry(.5,.5,1.2,32),.6],
- cone:['কোণ',()=>new THREE.ConeGeometry(.6,1.2,32),.6],
- torus:['রিং',()=>new THREE.TorusGeometry(.6,.2,16,48),.8],
- plane:['মেঝে',()=>new THREE.BoxGeometry(4,.05,4),.025]
+ box:['Cube',()=>new THREE.BoxGeometry(1,1,1),.5],
+ sphere:['Sphere',()=>new THREE.SphereGeometry(.6,32,20),.6],
+ cylinder:['Cylinder',()=>new THREE.CylinderGeometry(.5,.5,1.2,32),.6],
+ cone:['Cone',()=>new THREE.ConeGeometry(.6,1.2,32),.6],
+ torus:['Torus',()=>new THREE.TorusGeometry(.6,.2,16,48),.8],
+ plane:['Floor',()=>new THREE.BoxGeometry(4,.05,4),.025]
 };
 const KEY='studio-scene-v2';
 let items=[],sel=null,mode='position',history=[],future=[],count=0;
@@ -64,7 +64,7 @@ function drawTrack(){
  track.querySelectorAll('.k').forEach(e=>e.remove());
  const add=(t,c)=>{const d=document.createElement('div');d.className='k'+c;d.style.left=(t/dur*100)+'%';track.appendChild(d)};
  if(sel)sel.userData.keys.forEach(k=>add(k.t,''));camKeys.forEach(k=>add(k.t,' c'));moveHead()}
-function moveHead(){head.style.left=(T/dur*100)+'%';$('#time').textContent=T.toFixed(1)+' / '+dur+' সে'}
+function moveHead(){head.style.left=(T/dur*100)+'%';$('#time').textContent=T.toFixed(1)+' / '+dur+' s'}
 function seek(t){T=Math.max(0,Math.min(dur,t));apply();moveHead();refresh()}
 let scrub=false;
 const tPos=e=>{const r=track.getBoundingClientRect();return Math.round((e.clientX-r.left)/r.width*dur*10)/10};
@@ -72,7 +72,7 @@ track.addEventListener('pointerdown',e=>{scrub=true;setPlay(false);try{track.set
 track.addEventListener('pointermove',e=>{if(scrub)seek(tPos(e))});
 track.addEventListener('pointerup',()=>scrub=false);track.addEventListener('pointercancel',()=>scrub=false);
 function setPlay(p){
- if(p&&T>=dur)T=0;playing=p;$('#play').textContent=p?'⏸ থামাও':'▶ চালাও';
+ if(p&&T>=dur)T=0;playing=p;$('#play').textContent=p?'⏸ Pause':'▶ Play';
  if(!p){T=tk();apply();moveHead();refresh()}}
 $('#play').onclick=()=>setPlay(!playing);
 $('#key').onclick=()=>{if(!sel)return;remember();setKey(sel.userData.keys,pose(sel));save();drawTrack()};
@@ -88,7 +88,7 @@ const toUI=v=>mode==='rotation'?v*180/Math.PI:v,fromUI=v=>mode==='rotation'?v*Ma
 const STEP={position:.25,rotation:15,scale:.1},inputs={};
 ['x','y','z'].forEach(a=>{
  const row=document.createElement('div');row.className='axis';
- row.innerHTML=`<b style="color:var(--${a})">${a.toUpperCase()}</b><button aria-label="${a} কমান">−</button><input type="number" step="any" inputmode="decimal" aria-label="${a} এর মান"><button aria-label="${a} বাড়ান">+</button>`;
+ row.innerHTML=`<b style="color:var(--${a})">${a.toUpperCase()}</b><button aria-label="${a} decrease">−</button><input type="number" step="any" inputmode="decimal" aria-label="${a} value"><button aria-label="${a} increase">+</button>`;
  const[minus,plus]=row.querySelectorAll('button'),inp=row.querySelector('input');inputs[a]={inp,minus,plus};
  const set=v=>{if(!sel||!isFinite(v))return;remember();if(mode==='scale')v=Math.max(.05,v);sel[mode][a]=fromUI(v);touched();refresh()};
  minus.onclick=()=>sel&&set(toUI(sel[mode][a])-STEP[mode]);
@@ -100,8 +100,10 @@ function refresh(){
  ['#color','#dup','#del','#key','#unkey'].forEach(s=>$(s).disabled=!sel);
  if(sel){$('#color').value='#'+sel.material.color.getHexString();outline.setFromObject(sel)}
  outline.visible=!!sel;
- info.innerHTML=sel?`নির্বাচিত: <b>${TYPES[sel.userData.t][0]} ${sel.userData.n}</b> · কিফ্রেম ${sel.userData.keys.length}টি`:'বস্তুতে টাচ করে বাছুন। সময় বেছে বস্তু সাজান, তারপর ◆ কিফ্রেম চাপুন।'}
-function select(m){sel=m;refresh();drawTrack()}
+ info.innerHTML=sel?`Selected: <b>${TYPES[sel.userData.t][0]} ${sel.userData.n}</b> · Keyframes: ${sel.userData.keys.length}`:'Tap an object to select it. Pick a time, pose it, then press ◆ Keyframe.'}
+function select(m){sel=m;refresh();drawTrack();outliner()}
+function outliner(){const o=$('#outliner');o.textContent='';items.forEach(m=>{const b=document.createElement('button');b.textContent=TYPES[m.userData.t][0]+' '+m.userData.n;b.className=m===sel?'on':'';b.onclick=()=>select(m);o.appendChild(b)})}
+document.querySelectorAll('[data-toggle]').forEach(b=>b.onclick=()=>{const e=$('#'+b.dataset.toggle);e.hidden=!e.hidden;b.classList.toggle('on',!e.hidden)});
 const COLORS=['#ffa53d','#5aa9ff','#7bd66f','#ff6b6b','#c79bff','#f2d95c'];
 for(const t in TYPES){
  const b=document.createElement('button');b.textContent='+ '+TYPES[t][0];
@@ -116,7 +118,7 @@ $('#dup').onclick=()=>{if(!sel)return;remember();const d=data(sel);d.n=++count;d
 $('#del').onclick=()=>{if(!sel)return;remember();scene.remove(sel);sel.geometry.dispose();sel.material.dispose();items.splice(items.indexOf(sel),1);select(null);save()};
 function step(from,to){const s=from.pop();if(s){to.push(snap());load(s);apply();save()}$('#undo').disabled=!history.length;$('#redo').disabled=!future.length}
 $('#undo').onclick=()=>step(history,future);$('#redo').onclick=()=>step(future,history);
-$('#clear').onclick=()=>{if(!confirm('সব বস্তু আর কিফ্রেম মুছে নতুন দৃশ্য শুরু করবেন?'))return;remember();load(JSON.stringify({count:0,dur,camKeys:[],sel:-1,list:[]}));seek(0);save()};
+$('#clear').onclick=()=>{if(!confirm('Remove all objects and keyframes from this scene?'))return;remember();load(JSON.stringify({count:0,dur,camKeys:[],sel:-1,list:[]}));seek(0);save()};
 
 /* ---- camera ---- */
 function home(){target.set(0,.5,0);theta=.7;phi=1.05;dist=9;cam()}
