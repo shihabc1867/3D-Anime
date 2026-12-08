@@ -1,0 +1,26 @@
+:root{color-scheme:dark;--bg:#1b1e24;--panel:#252a33;--line:#363d49;--fg:#e8ebf0;--dim:#98a2b3;--accent:#ffa53d;--x:#ff6b6b;--y:#7bd66f;--z:#5aa9ff;--cam:#c79bff}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:14px "Hind Siliguri","Noto Sans Bengali",system-ui,sans-serif;overflow:hidden}
+#app{height:100%;display:flex;flex-direction:column;padding:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0)}
+.bar{display:flex;gap:6px;overflow-x:auto;padding:6px 12px;background:var(--panel);flex:none;align-items:center}
+button{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;min-height:38px;padding:0 10px;white-space:nowrap;flex:none;touch-action:manipulation}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button.on{background:var(--accent);border-color:var(--accent);color:#1b1e24;font-weight:600}
+button:disabled{opacity:.4}
+#view{flex:1;min-height:0;position:relative}canvas{display:block;touch-action:none}
+#info{position:absolute;left:12px;top:8px;right:12px;font-size:13px;color:var(--dim);pointer-events:none}#info b{color:var(--accent)}
+.dock{flex:none;background:var(--panel);border-top:1px solid var(--line)}
+.axis{display:grid;grid-template-columns:22px 44px 1fr 44px;gap:6px;align-items:center;padding:2px 12px}
+input{font:inherit;font-size:16px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;min-width:0}
+.axis input{height:34px;text-align:center;font-variant-numeric:tabular-nums}
+input[type=color]{width:44px;height:38px;padding:3px;flex:none}
+#tl{padding:8px 12px 2px}
+#track{position:relative;height:36px;background:var(--bg);border:1px solid var(--line);border-radius:6px;touch-action:none}
+#head{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--accent);pointer-events:none}
+.k{position:absolute;top:5px;width:11px;height:11px;margin-left:-5px;transform:rotate(45deg);background:var(--accent);pointer-events:none}
+.k.c{top:19px;background:var(--cam)}
+#time{font-variant-numeric:tabular-nums;color:var(--dim);min-width:80px}
+#dur{width:52px;height:34px;text-align:center}
+#status{color:var(--dim);white-space:nowrap}
+dialog{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px;width:min(92vw,480px);max-height:75vh}
+.row{display:flex;gap:6px;align-items:center;padding:4px 0}.row span{flex:1;overflow-wrap:anywhere}
