@@ -24,3 +24,6 @@ input[type=color]{width:44px;height:38px;padding:3px;flex:none}
 #status{color:var(--dim);white-space:nowrap}
 dialog{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px;width:min(92vw,480px);max-height:75vh}
 .row{display:flex;gap:6px;align-items:center;padding:4px 0}.row span{flex:1;overflow-wrap:anywhere}
+
+.bar[hidden],#outliner[hidden],#props[hidden]{display:none}
+#outliner{position:absolute;right:6px;top:32px;max-height:70%;width:132px;overflow:auto;display:flex;flex-direction:column;gap:4px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:6px;z-index:1}
