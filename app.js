@@ -165,6 +165,9 @@ home();size();$('#undo').disabled=true;$('#dur').value=dur;
 count=2;make({t:'box',n:1,c:'#5aa9ff',p:[-1.2,.5,0],r:[0,.4,0],s:[1,1,1]});select(make({t:'sphere',n:2,c:'#ffa53d',p:[1,.6,.5],r:[0,0,0],s:[1,1,1]}));
 apply();drawTrack();
 Foundation.init({snap,types:Object.keys(TYPES),
+ selected:()=>sel&&JSON.parse(JSON.stringify(data(sel))),
+ add:o=>{if(!TYPES[o.t])return;remember();const d=JSON.parse(JSON.stringify(o));d.n=++count;d.k=[];select(make(d));save()},
+ quality:q=>{renderer.setPixelRatio(Math.min(devicePixelRatio,q));size()},
  load:d=>{setPlay(false);T=0;load(d);apply();drawTrack()},
  clearHistory:()=>{history=[];future=[];$('#undo').disabled=$('#redo').disabled=true}});
 let last=performance.now();
