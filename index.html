@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="bn">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>থ্রিডি স্টুডিও</title>
+<title>3D Studio</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#252a33">
 <link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
@@ -13,30 +13,31 @@
 </head>
 <body>
 <div id="app">
- <div class="bar"><button id="pnew">নতুন প্রজেক্ট</button><button id="popen">প্রজেক্ট</button><button id="psave">ভার্সন রাখুন</button><button id="pver">ভার্সন</button><button id="pexp">ব্যাকআপ</button><button id="pimp">ইমপোর্ট</button><span id="status" role="status"></span><input id="file" type="file" accept=".json" hidden></div>
- <dialog id="panel"><div id="list"></div><button id="pclose">বন্ধ</button></dialog>
- <div class="bar" id="adds" aria-label="বস্তু যোগ করুন"></div>
+ <div class="bar"><button id="pnew">New project</button><button id="popen">Projects</button><button id="pscene">Scenes</button><button id="psave">Save version</button><button id="pver">Versions</button><button id="pexp">Backup</button><button id="pimp">Import</button><button id="passet">Assets</button><button id="pset">Settings</button><button id="pcloud">Cloud</button><span id="status" role="status"></span><input id="file" type="file" accept=".json" hidden></div>
+ <dialog id="panel"><div id="list"></div><button id="pclose">Close</button></dialog>
+ <div class="bar" id="adds" aria-label="Add object"></div>
  <div id="view"><div id="info"></div></div>
  <div class="dock">
-  <div id="tl"><div id="track" aria-label="টাইমলাইন"><div id="head"></div></div></div>
+  <div id="tl"><div id="track" aria-label="Timeline"><div id="head"></div></div></div>
   <div class="bar">
-   <button id="play">▶ চালাও</button><span id="time"></span>
-   <button id="key">◆ কিফ্রেম</button><button id="unkey">কী মুছুন</button>
-   <button id="ckey">🎥 ক্যামেরা কী</button><button id="cunkey">ক্যামেরা কী মুছুন</button>
-   <button id="camfollow" class="on">ক্যামেরা চলবে</button>
-   <button id="auto" class="on">অটো কী</button><button id="loop" class="on">লুপ</button>
-   <label>দৈর্ঘ্য <input id="dur" type="number" min="1" max="120" step="1" inputmode="numeric"> সে</label>
+   <button id="play">▶ Play</button><span id="time"></span>
+   <button id="key">◆ Keyframe</button><button id="unkey">Delete key</button>
+   <button id="ckey">🎥 Camera key</button><button id="cunkey">Delete camera key</button>
+   <button id="camfollow" class="on">Follow camera</button>
+   <button id="auto" class="on">Auto key</button><button id="loop" class="on">Loop</button>
+   <label>Length <input id="dur" type="number" min="1" max="120" step="1" inputmode="numeric"> s</label>
   </div>
   <div class="bar">
-   <button data-mode="position" class="on">সরানো</button><button data-mode="rotation">ঘোরানো</button><button data-mode="scale">ছোট-বড়</button>
-   <input type="color" id="color" aria-label="রং">
-   <button id="dup">কপি</button><button id="del">মুছুন</button><button id="undo">আগের অবস্থা</button><button id="redo" disabled>পরের অবস্থা</button><button id="home">ভিউ রিসেট</button><button id="clear">নতুন দৃশ্য</button>
+   <button data-mode="position" class="on">Move</button><button data-mode="rotation">Rotate</button><button data-mode="scale">Scale</button>
+   <input type="color" id="color" aria-label="Color">
+   <button id="dup">Duplicate</button><button id="del">Delete</button><button id="undo">Undo</button><button id="redo" disabled>Redo</button><button id="home">Reset view</button><button id="clear">Clear scene</button>
   </div>
   <div id="axes"></div>
  </div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="foundation.js"></script>
+<script src="extras.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
