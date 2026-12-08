@@ -1,6 +1,7 @@
 (function(){
 'use strict';
 let db,api,cur,timer,ready=false,locked=false,lastVer=0,chain=Promise.resolve();
+const config={quality:2,minutes:5,keep:20};
 const $=s=>document.querySelector(s);
 const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 const st=(n,m)=>db.transaction(n,m).objectStore(n);
@@ -19,7 +20,7 @@ function check(s){
  return s}
 const empty=()=>JSON.stringify({count:0,dur:5,camKeys:[],sel:-1,list:[]});
 const addVersion=(pid,data)=>put('versions',{id:uid(),pid,data,at:Date.now()});
-async function trim(pid){const v=(await all('versions')).filter(x=>x.pid===pid).sort((a,b)=>b.at-a.at);for(const x of v.slice(20))await del('versions',x.id)}
+async function trim(pid){const v=(await all('versions')).filter(x=>x.pid===pid).sort((a,b)=>b.at-a.at);for(const x of v.slice(config.keep))await del('versions',x.id)}
 function flush(){
  clearTimeout(timer);timer=null;
  if(!ready||locked||!cur)return chain;
@@ -27,7 +28,7 @@ function flush(){
  chain=chain.then(async()=>{
   if(data===p.data)return;
   p.data=data;p.updated=Date.now();await put('projects',p);
-  if(Date.now()-lastVer>300000){lastVer=Date.now();await addVersion(p.id,data);await trim(p.id)}
+  if(Date.now()-lastVer>config.minutes*60000){lastVer=Date.now();await addVersion(p.id,data);await trim(p.id)}
   note(p.name+' · সংরক্ষিত')}).catch(e=>{p.data=null;fail(e)});
  return chain}
 function changed(){if(!ready||locked)return;note('সংরক্ষণ বাকি…');clearTimeout(timer);timer=setTimeout(flush,500)}
@@ -74,6 +75,7 @@ async function init(a){
   db=await req(o);
   const last=await get('meta','last'),list=await all('projects');
   const p=list.find(x=>last&&x.id===last.value)||list[0];
+  Object.assign(config,((await get('meta','config'))||{}).value);api.quality(config.quality);
   ready=true;
   if(p)show(p);else{
    const old=localStorage.getItem('studio-scene-v2')||localStorage.getItem('studio-scene-v1');
@@ -85,9 +87,15 @@ async function init(a){
   bind('#psave',async()=>{if(locked)return;await flush();await addVersion(cur.id,api.snap());await trim(cur.id);note(cur.name+' · ভার্সন রাখা হলো')});
   bind('#pimp',()=>$('#file').click());bind('#pclose',()=>$('#panel').close());
   $('#file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)restore(f).catch(fail)};
+  Extras.bind();
   document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
  }catch(e){fail(e)}}
 addEventListener('error',e=>{if($('#status'))fail(e.message)});
 addEventListener('unhandledrejection',e=>fail(e.reason));
-window.Foundation={init,changed};
+window.Foundation={init,changed,config,
+ get api(){return api},
+ metaGet:async k=>((await get('meta',k))||{}).value,
+ metaPut:(k,value)=>put('meta',{id:k,value}),
+ pack:()=>JSON.stringify({format:'studio3d',v:1,name:cur.name,data:locked?cur.data:api.snap()}),
+ restore:text=>restore({text:async()=>text})};
 })();
