@@ -5,7 +5,8 @@ if(!window.THREE){info.textContent='3D library did not load. Go online for the f
 let renderer;try{renderer=new THREE.WebGLRenderer({antialias:true})}catch(e){info.textContent='3D is not available in this browser. Try Chrome.';return}
 const view=$('#view');renderer.setPixelRatio(Math.min(devicePixelRatio,2));view.appendChild(renderer.domElement);
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x1b1e24);
-const camera=new THREE.PerspectiveCamera(50,1,.1,500);
+const persp=new THREE.PerspectiveCamera(50,1,.1,500),ortho=new THREE.OrthographicCamera(-1,1,1,-1,.1,500);
+let camera=persp;
 scene.add(new THREE.HemisphereLight(0xdfe8ff,0x30261c,.8));
 const sun=new THREE.DirectionalLight(0xffffff,.7);sun.position.set(5,10,6);scene.add(sun);
 scene.add(new THREE.GridHelper(20,20,0x5a6478,0x333a46));scene.add(new THREE.AxesHelper(3));
@@ -122,7 +123,12 @@ $('#clear').onclick=()=>{if(!confirm('Remove all objects and keyframes from this
 
 /* ---- camera ---- */
 function home(){target.set(0,.5,0);theta=.7;phi=1.05;dist=9;cam()}
-function cam(){camera.position.set(target.x+dist*Math.sin(phi)*Math.sin(theta),target.y+dist*Math.cos(phi),target.z+dist*Math.sin(phi)*Math.cos(theta));camera.lookAt(target)}
+function cam(){camera.position.set(target.x+dist*Math.sin(phi)*Math.sin(theta),target.y+dist*Math.cos(phi),target.z+dist*Math.sin(phi)*Math.cos(theta));camera.lookAt(target);
+ if(camera===ortho){const h=dist*Math.tan(25*Math.PI/180),w=h*(view.clientWidth/view.clientHeight||1);ortho.left=-w;ortho.right=w;ortho.top=h;ortho.bottom=-h;ortho.updateProjectionMatrix()}}
+const VIEWS={front:[0,Math.PI/2],side:[Math.PI/2,Math.PI/2],top:[0,.001]};
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{[theta,phi]=VIEWS[b.dataset.view];cam()});
+$('#proj').onclick=e=>{camera=camera===persp?ortho:persp;e.currentTarget.textContent=camera===persp?'Perspective':'Orthographic';cam()};
+$('#focus').onclick=()=>{if(!sel)return;const box=new THREE.Box3().setFromObject(sel);box.getCenter(target);dist=Math.min(60,Math.max(2,box.getSize(new THREE.Vector3()).length()*2));cam()};
 $('#home').onclick=home;
 const el=renderer.domElement,ray=new THREE.Raycaster(),pts=new Map();
 let drag=null,moved=0,pinch=null;
@@ -161,7 +167,7 @@ el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);
 el.addEventListener('wheel',e=>{e.preventDefault();dist=Math.min(60,Math.max(2,dist*(e.deltaY>0?1.1:.9)));cam()},{passive:false});
 
 /* ---- start ---- */
-function size(){const w=view.clientWidth,h=view.clientHeight;if(!w||!h)return;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}
+function size(){const w=view.clientWidth,h=view.clientHeight;if(!w||!h)return;renderer.setSize(w,h);persp.aspect=w/h;persp.updateProjectionMatrix();cam()}
 new ResizeObserver(size).observe(view);
 home();size();$('#undo').disabled=true;$('#dur').value=dur;
 count=2;make({t:'box',n:1,c:'#5aa9ff',p:[-1.2,.5,0],r:[0,.4,0],s:[1,1,1]});select(make({t:'sphere',n:2,c:'#ffa53d',p:[1,.6,.5],r:[0,0,0],s:[1,1,1]}));
