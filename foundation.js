@@ -10,17 +10,30 @@ function write(n,fn){return new Promise((ok,no)=>{const t=db.transaction(n,'read
 const put=(n,v)=>write(n,s=>s.put(v)),del=(n,k)=>write(n,s=>s.delete(k));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const note=m=>{$('#status').textContent=m};
-const fail=e=>{console.error(e);note('⚠ সমস্যা: '+((e&&e.message)||e)+' — এখনই ব্যাকআপ নিন')};
+const fail=e=>{console.error(e);note('⚠ Error: '+((e&&e.message)||e)+' — back up now')};
 const nums=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(Number.isFinite);
 const poseOk=p=>p&&nums(p.p,3)&&nums(p.r,3)&&nums(p.s,3)&&typeof p.c==='string';
 function check(s){
  const o=JSON.parse(s);
  if(!o||!Array.isArray(o.list)||!o.list.every(m=>poseOk(m)&&api.types.includes(m.t)&&(m.k||[]).every(k=>poseOk(k)&&Number.isFinite(k.t)))
-  ||!(o.camKeys||[]).every(k=>nums(k.g,3)&&[k.t,k.a,k.b,k.d].every(Number.isFinite)))throw new Error('প্রজেক্ট ডেটা সঠিক নয়');
+  ||!(o.camKeys||[]).every(k=>nums(k.g,3)&&[k.t,k.a,k.b,k.d].every(Number.isFinite)))throw new Error('Invalid project data');
  return s}
 const empty=()=>JSON.stringify({count:0,dur:5,camKeys:[],sel:-1,list:[]});
-const addVersion=(pid,data)=>put('versions',{id:uid(),pid,data,at:Date.now()});
-async function trim(pid){const v=(await all('versions')).filter(x=>x.pid===pid).sort((a,b)=>b.at-a.at);for(const x of v.slice(config.keep))await del('versions',x.id)}
+const addVersion=(pid,data)=>put('versions',{id:uid(),pid,sid:sid(),data,at:Date.now()});
+const scenesOf=p=>p.scenes||(p.active=0,p.scenes=[{id:'main',name:'Scene 1',data:p.data}]);
+const sid=()=>scenesOf(cur)[cur.active].id;
+async function useScene(i){scenesOf(cur)[cur.active].data=cur.data;cur.active=i;cur.data=cur.scenes[i].data;await put('projects',cur);show(cur)}
+async function scenes(){
+ await flush();open();
+ row('Scenes',[['New scene',async()=>{const n=prompt('Scene name');if(!n)return;scenesOf(cur).push({id:uid(),name:n,data:empty()});await useScene(cur.scenes.length-1);await scenes()}]]);
+ scenesOf(cur).forEach((c,i)=>row((i===cur.active?'● ':'')+c.name,[
+  ['Open',async()=>{await flush();await useScene(i);$('#panel').close()}],
+  ['Rename',async()=>{const n=prompt('New name',c.name);if(!n)return;c.name=n;await put('projects',cur);await scenes()}],
+  ['Delete',async()=>{if(i===cur.active)return alert('The open scene cannot be deleted.');if(!confirm('Permanently delete scene "'+c.name+'"?'))return;cur.scenes.splice(i,1);if(i<cur.active)cur.active--;await put('projects',cur);await scenes()}]]))}
+function pack(){
+ const data=locked?cur.data:api.snap(),list=scenesOf(cur).map((c,i)=>i===cur.active?{...c,data}:c);
+ return JSON.stringify({format:'studio3d',v:1,name:cur.name,data,scenes:list,active:cur.active})}
+async function trim(pid){const v=(await all('versions')).filter(x=>x.pid===pid&&(x.sid||'main')===sid()).sort((a,b)=>b.at-a.at);for(const x of v.slice(config.keep))await del('versions',x.id)}
 function flush(){
  clearTimeout(timer);timer=null;
  if(!ready||locked||!cur)return chain;
@@ -29,15 +42,15 @@ function flush(){
   if(data===p.data)return;
   p.data=data;p.updated=Date.now();await put('projects',p);
   if(Date.now()-lastVer>config.minutes*60000){lastVer=Date.now();await addVersion(p.id,data);await trim(p.id)}
-  note(p.name+' · সংরক্ষিত')}).catch(e=>{p.data=null;fail(e)});
+  note(p.name+' · Saved')}).catch(e=>{p.data=null;fail(e)});
  return chain}
-function changed(){if(!ready||locked)return;note('সংরক্ষণ বাকি…');clearTimeout(timer);timer=setTimeout(flush,500)}
+function changed(){if(!ready||locked)return;note('Saving…');clearTimeout(timer);timer=setTimeout(flush,500)}
 function show(p){
  cur=p;lastVer=0;put('meta',{id:'last',value:p.id}).catch(fail);
  try{api.load(check(p.data));locked=false;note(p.name)}
- catch(e){locked=true;api.load(empty());note('⚠ '+p.name+' খোলা যায়নি। আসল ডেটা অক্ষত আছে; অন্য ভার্সন ফেরান।')}
+ catch(e){locked=true;api.load(empty());note('⚠ '+p.name+' could not open. Original data is intact; restore a version.')}
  api.clearHistory()}
-async function create(name,data){const p={id:uid(),name,data,updated:Date.now()};await put('projects',p);show(p)}
+async function create(name,data,extra){const p={id:uid(),name,data,updated:Date.now(),...extra};await put('projects',p);show(p)}
 function row(label,actions){
  const d=document.createElement('div');d.className='row';
  const s=document.createElement('span');s.textContent=label;d.appendChild(s);
@@ -47,26 +60,28 @@ function open(){$('#list').textContent='';if(!$('#panel').open)$('#panel').showM
 async function projects(){
  await flush();const l=(await all('projects')).sort((a,b)=>b.updated-a.updated);open();
  l.forEach(p=>row((p.id===cur.id?'● ':'')+p.name,[
-  ['খুলুন',async()=>{await flush();show(await get('projects',p.id));$('#panel').close()}],
-  ['নাম',async()=>{const n=prompt('নতুন নাম',p.name);if(!n)return;await flush();const x=p.id===cur.id?cur:p;x.name=n;await put('projects',x);await projects()}],
-  ['মুছুন',async()=>{
-   if(p.id===cur.id)return alert('খোলা প্রজেক্ট মোছা যাবে না।');
-   if(!confirm('"'+p.name+'" ও তার সব ভার্সন স্থায়ীভাবে মুছবেন?'))return;
+  ['Open',async()=>{await flush();show(await get('projects',p.id));$('#panel').close()}],
+  ['Rename',async()=>{const n=prompt('New name',p.name);if(!n)return;await flush();const x=p.id===cur.id?cur:p;x.name=n;await put('projects',x);await projects()}],
+  ['Delete',async()=>{
+   if(p.id===cur.id)return alert('The open project cannot be deleted.');
+   if(!confirm('"'+p.name+'" and all its versions will be permanently deleted. Continue?'))return;
    await del('projects',p.id);for(const v of await all('versions'))if(v.pid===p.id)await del('versions',v.id);await projects()}]]))}
 async function versions(){
- await flush();const l=(await all('versions')).filter(v=>v.pid===cur.id).sort((a,b)=>b.at-a.at);open();
- if(!l.length)row('কোনো ভার্সন নেই',[]);
- l.forEach(v=>row(new Date(v.at).toLocaleString('bn-BD'),[['ফেরান',async()=>{
+ await flush();const l=(await all('versions')).filter(v=>v.pid===cur.id&&(v.sid||'main')===sid()).sort((a,b)=>b.at-a.at);open();
+ if(!l.length)row('No versions',[]);
+ l.forEach(v=>row(new Date(v.at).toLocaleString('en-US'),[['Restore',async()=>{
   check(v.data);await flush();
   await addVersion(cur.id,locked?cur.data:api.snap());
   cur.data=v.data;cur.updated=Date.now();await put('projects',cur);show(cur);$('#panel').close()}]]))}
 function backup(){
- const data=locked?cur.data:api.snap(),a=document.createElement('a');
- a.href=URL.createObjectURL(new Blob([JSON.stringify({format:'studio3d',v:1,name:cur.name,data})],{type:'application/json'}));
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([pack()],{type:'application/json'}));
  a.download=cur.name+'.studio.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}
 async function restore(file){
- const o=JSON.parse(await file.text());if(o.format!=='studio3d')throw new Error('এটি স্টুডিও ব্যাকআপ নয়');
- check(o.data);await flush();await create(String(o.name||'ইমপোর্ট')+' (ইমপোর্ট)',o.data)}
+ const o=JSON.parse(await file.text());if(o.format!=='studio3d')throw new Error('Not a studio backup');
+ check(o.data);let extra;
+ if(o.scenes){o.scenes.forEach(c=>check(c.data));if(!o.scenes[o.active]||o.scenes[o.active].data!==o.data)throw new Error('Invalid scene list');extra={scenes:o.scenes,active:o.active}}
+ await flush();await create(String(o.name||'Import')+' (imported)',o.data,extra)}
 async function init(a){
  api=a;
  try{
@@ -79,12 +94,12 @@ async function init(a){
   ready=true;
   if(p)show(p);else{
    const old=localStorage.getItem('studio-scene-v2')||localStorage.getItem('studio-scene-v1');
-   await create('আমার প্রজেক্ট',old||api.snap())}
+   await create('My project',old||api.snap())}
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
   const bind=(id,fn)=>$(id).onclick=()=>Promise.resolve(fn()).catch(fail);
-  bind('#pnew',async()=>{const n=prompt('প্রজেক্টের নাম');if(!n)return;await flush();await create(n,empty())});
-  bind('#popen',projects);bind('#pver',versions);bind('#pexp',backup);
-  bind('#psave',async()=>{if(locked)return;await flush();await addVersion(cur.id,api.snap());await trim(cur.id);note(cur.name+' · ভার্সন রাখা হলো')});
+  bind('#pnew',async()=>{const n=prompt('Project name');if(!n)return;await flush();await create(n,empty())});
+  bind('#popen',projects);bind('#pscene',scenes);bind('#pver',versions);bind('#pexp',backup);
+  bind('#psave',async()=>{if(locked)return;await flush();await addVersion(cur.id,api.snap());await trim(cur.id);note(cur.name+' · Version saved')});
   bind('#pimp',()=>$('#file').click());bind('#pclose',()=>$('#panel').close());
   $('#file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)restore(f).catch(fail)};
   Extras.bind();
@@ -96,6 +111,6 @@ window.Foundation={init,changed,config,
  get api(){return api},
  metaGet:async k=>((await get('meta',k))||{}).value,
  metaPut:(k,value)=>put('meta',{id:k,value}),
- pack:()=>JSON.stringify({format:'studio3d',v:1,name:cur.name,data:locked?cur.data:api.snap()}),
+ pack,projectId:()=>cur.id,
  restore:text=>restore({text:async()=>text})};
 })();
