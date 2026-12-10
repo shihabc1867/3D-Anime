@@ -6,12 +6,12 @@ async function autoTick(){
  if(!auto||busy)return;busy=true;
  try{
   const F=Foundation;if(F.projectId()!==auto.project)throw new Error('Project changed');
-  const content=F.pack(),g=await gh('/'+auto.id,'GET');
+  const content=await F.pack(),g=await gh('/'+auto.id,'GET');
   if(g.updated_at!==auto.stamp){
    if(content!==auto.content)throw new Error('Both this phone and the cloud changed. Nothing was overwritten. Use Backup, then Download.');
    const f=g.files['project.studio.json'];
    await F.restore(f.truncated?await (await fetch(f.raw_url,{cache:'no-store'})).text():f.content);
-   auto.project=F.projectId();auto.stamp=g.updated_at;auto.content=F.pack();return}
+   auto.project=F.projectId();auto.stamp=g.updated_at;auto.content=await F.pack();return}
   if(content===auto.content)return;
   auto.stamp=(await gh('/'+auto.id,'PATCH',{files:{'project.studio.json':{content}}})).updated_at;auto.content=content;
  }catch(e){auto=null;alert('Auto sync stopped: '+e.message)}finally{busy=false}}
@@ -54,7 +54,7 @@ async function cloud(){
   ['Upload',async()=>{
    if(!auth())return;
    if(!confirm('Anyone with the Gist link can view it. The old cloud copy is replaced. Upload?'))return;
-   const files={'project.studio.json':{content:F.pack()}};
+   const files={'project.studio.json':{content:await F.pack()}};
    const g=await gh(id?'/'+id:'',id?'PATCH':'POST',id?{files}:{public:false,files});
    await F.metaPut('gist',g.id);alert('Uploaded');await cloud()}],
   ['Download',async()=>{
