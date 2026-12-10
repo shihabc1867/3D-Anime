@@ -115,12 +115,12 @@ async function init(a){
  }catch(e){fail(e)}}
 addEventListener('error',e=>{if($('#status'))fail(e.message)});
 addEventListener('unhandledrejection',e=>fail(e.reason));
-window.Foundation={init,changed,config,
+window.Foundation={init,changed,config,projectName:()=>cur.name,
  sceneCount:async()=>{await flush();return scenesOf(cur).length},
  openScene:async i=>{await flush();if(i!==cur.active)await useScene(i)},
  get api(){return api},
  metaGet:async k=>((await get('meta',k))||{}).value,
  metaPut:(k,value)=>put('meta',{id:k,value}),
- pack,projectId:()=>cur.id,projectName:()=>(cur&&cur.name)||'Project',
+ pack,projectId:()=>cur.id,
  restore:text=>restore({text:async()=>text})};
 })();

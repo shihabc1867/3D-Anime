@@ -43,7 +43,7 @@ function makeMath(){
    solve:(f,x0,it=50)=>{let x=x0;for(let i=0;i<it;i++){const d=(f(x+1e-6)-f(x-1e-6))/2e-6;if(!d)break;x-=f(x)/d}return x},
    rk4,ode:(f,y0,t0,t1,steps=200)=>{const h=(t1-t0)/steps,out=[y0];let y=y0;for(let i=0;i<Math.min(steps,100000);i++){y=rk4(f,y,t0+i*h,h);out.push(y)}return out}},
   physics:{projectile:(v0,deg,t,g=9.81)=>{const a=deg*Math.PI/180;return[v0*Math.cos(a)*t,v0*Math.sin(a)*t-g*t*t/2]},
-   spring:(x0,k,m,c,t)=>{const w=Math.sqrt(k/m),z=c/(2*Math.sqrt(k*m));if(z<1){const wd=w*Math.sqrt(1-z*z);return Math.exp(-z*w*t)*x0*(Math.cos(wd*t)+z*w/wd*Math.sin(wd*t))}if(z>1+1e-9){const q=w*Math.sqrt(z*z-1),s1=-z*w+q,s2=-z*w-q;return x0*(s2*Math.exp(s1*t)-s1*Math.exp(s2*t))/(s2-s1)}return Math.exp(-w*t)*x0*(1+w*t)},
+   spring:(x0,k,m,c,t)=>{const w=Math.sqrt(k/m),z=c/(2*Math.sqrt(k*m));if(z<1){const wd=w*Math.sqrt(1-z*z);return Math.exp(-z*w*t)*x0*(Math.cos(wd*t)+z*w/wd*Math.sin(wd*t))}return Math.exp(-w*t)*x0*(1+w*t)},
    pendulum:(th,L,t,g=9.81)=>{let y=[th,0];const n=Math.min(20000,Math.ceil(t/.001)),h=t/(n||1);for(let i=0;i<n;i++)y=rk4((_,v)=>[v[1],-g/L*Math.sin(v[0])],y,0,h);return y[0]}},
   geometry:{surface:(fn,nu=20,nv=20)=>grid(fn,nu,nv),
    revolve:(profile,seg=24)=>grid((u,v)=>{const p=profile[Math.min(profile.length-1,Math.round(u*(profile.length-1)))],a=v*Math.PI*2;return[p[0]*Math.cos(a),p[1],p[0]*Math.sin(a)]},profile.length-1,seg)},
