@@ -483,6 +483,8 @@ let savedExport=null;
 window.StudioAPI={
  objs(){const o={};Object.entries(byLabel()).slice(0,600).forEach(([n,m])=>o[n]={p:m.position.toArray(),r:[m.rotation.x,m.rotation.y,m.rotation.z],s:m.scale.toArray(),c:'#'+m.material.color.getHexString(),o:m.material.opacity});return o},
  cameraState:()=>({theta,phi,dist,target:target.toArray()}),
+ dur:()=>dur,
+ describe(){return Object.entries(byLabel()).slice(0,300).map(([n,m])=>({name:n,type:m.userData.t,position:m.position.toArray(),rotation:[m.rotation.x,m.rotation.y,m.rotation.z],scale:m.scale.toArray(),color:'#'+m.material.color.getHexString(),opacity:m.material.opacity,keys:m.userData.keys.length,script:!!m.userData.script}))},
  apply(ch){const l=byLabel();Object.entries(ch).forEach(([n,c])=>{const m=l[n];if(!m)return;m.position.fromArray(c.p);m.rotation.set(c.r[0],c.r[1],c.r[2]);m.scale.set(Math.max(.001,c.s[0]),Math.max(.001,c.s[1]),Math.max(.001,c.s[2]));m.material.color.set(c.c);
   if(c.o!==undefined&&!m.userData.light&&!m.userData.cam){m.material.opacity=c.o;m.material.transparent=c.o<1}});outlineRefresh()},
  create(type,name,script){if(!PRIM.includes(type)||items.length>=700||byLabel()[name])return;

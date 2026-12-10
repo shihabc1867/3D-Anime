@@ -121,6 +121,6 @@ window.Foundation={init,changed,config,
  get api(){return api},
  metaGet:async k=>((await get('meta',k))||{}).value,
  metaPut:(k,value)=>put('meta',{id:k,value}),
- pack,projectId:()=>cur.id,
+ pack,projectId:()=>cur.id,projectName:()=>(cur&&cur.name)||'Project',
  restore:text=>restore({text:async()=>text})};
 })();

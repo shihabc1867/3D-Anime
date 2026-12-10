@@ -2,10 +2,11 @@
 'use strict';
 const $=s=>document.querySelector(s);
 const KW=['const','let','var','function','return','if','else','for','while','break','continue','new','true','false','null','undefined','of','in','typeof','class','throw','try','catch'];
-const API=['M','param','log','watch','scene','add','onFrame','random','seed','fps','frame','time','mesh','curve','particles','camera','require','exports','update','Math','scene.get','scene.names','camera.set','camera.get','position.set','rotation.set','scale.set',
+const API0=['M','param','log','watch','scene','add','onFrame','random','seed','fps','frame','time','mesh','curve','particles','camera','require','exports','update','Math','scene.get','scene.names','camera.set','camera.get','position.set','rotation.set','scale.set',
  'M.vec.add','M.vec.sub','M.vec.mul','M.vec.dot','M.vec.cross','M.vec.len','M.vec.norm','M.vec.lerp','M.mat.identity','M.mat.mul','M.mat.translate','M.mat.scale','M.mat.rotX','M.mat.rotY','M.mat.rotZ','M.mat.apply','M.mat.transpose','M.mat.inverse',
  'M.quat.fromAxisAngle','M.quat.mul','M.quat.rotate','M.quat.slerp','M.quat.toEuler','M.complex.mul','M.complex.add','M.complex.abs','M.complex.exp','M.calculus.derivative','M.calculus.integral','M.calculus.solve','M.calculus.rk4','M.calculus.ode',
  'M.physics.projectile','M.physics.spring','M.physics.pendulum','M.geometry.surface','M.geometry.revolve','M.interp.lerp','M.interp.smoothstep','M.interp.bezier','M.interp.catmull','M.ease.inOutQuad','M.ease.outBounce','M.ease.outElastic','M.noise','M.rng'];
+const API=[...new Set((window.ApiManifest?ApiManifest.completions():[]).concat(API0))];
 const EXAMPLES={
  'Orbit':'const ball=add("sphere",{name:"Orbiter",color:"#ffa53d"});\nonFrame((t)=>{\n  const r=param("radius",3,1,6),w=param("speed",1,0,4);\n  ball.position.set(r*Math.cos(w*t),1,r*Math.sin(w*t));\n});\n',
  'Wave surface':'onFrame((t)=>{\n  mesh("Wave",M.geometry.surface((u,v)=>[(u-.5)*6,Math.sin(u*10+t*2)*0.3*Math.cos(v*8),(v-.5)*6],30,30));\n});\n',
@@ -307,5 +308,13 @@ const sym=$('#csym');['(',')','{','}','[',']',';','=','+','-','*','/','^',',','.
 const ta=$('#ctext');ta.addEventListener('input',()=>onEdit());ta.addEventListener('scroll',syncScroll);ta.addEventListener('click',complete);ta.addEventListener('keyup',e=>{if(e.key.startsWith('Arrow'))complete()});
 ta.addEventListener('keydown',e=>{if(e.key==='Tab'){e.preventDefault();insertText('  ')}});
 $('#pcode').onclick=async()=>{try{await loadData();show();$('#codeDlg').showModal();status('Ready')}catch(e){alert('Could not open the code editor: '+e.message)}};
+/* used by the AI bridge (bridge.js) */
+window.CodePanel={
+ async ready(){if(!data)await loadData()},
+ get data(){return data},current:()=>cur,
+ sync(){if($('#codeDlg').open&&data)store()},
+ persist,snapshot,
+ refresh(){if(!data)return;if(!data.files.some(f=>f.name===cur))cur=data.files[0].name;if($('#codeDlg').open)show();else tabs()},
+ async check(files){const r=await call({type:'check',files},2000);return r.errors||[]}};
 requestAnimationFrame(loop);
 })();

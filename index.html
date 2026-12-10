@@ -19,7 +19,7 @@
  <div class="cbar"><button id="cundo">Undo</button><button id="credo">Redo</button><button id="cfm">A−</button><button id="cfp">A+</button><input id="cfind" placeholder="Find" size="8"><input id="crepl" placeholder="Replace" size="8"><button id="cnext">Next</button><button id="crep">Replace</button><button id="crepall">All</button></div>
  <div class="ed"><pre id="cgut"></pre><pre id="chl" aria-hidden="true"></pre><textarea id="ctext" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off"></textarea></div>
  <div id="csym" class="cbar"></div><div id="cac"></div>
- <div class="cbar"><button id="crun">Run</button><button id="cpause">Pause</button><button id="cstep">Step frame</button><button id="cstop">Stop</button><button id="cbake">Bake to keys</button><button id="csave">Save</button><select id="csnip"><option value="">Examples…</option></select><button id="chist">History</button><button id="cexec">Runs</button><button id="cclose">Close</button></div>
+ <div class="cbar"><button id="crun">Run</button><button id="cpause">Pause</button><button id="cstep">Step frame</button><button id="cstop">Stop</button><button id="cbake">Bake to keys</button><button id="csave">Save</button><select id="csnip"><option value="">Examples…</option></select><button id="chist">History</button><button id="cexec">Runs</button><button id="cbridge">AI bridge</button><button id="cclose">Close</button></div>
  <div id="cparams"></div><div id="cstatus" role="status"></div><div class="two"><pre id="clog" aria-label="Log"></pre><pre id="cwatch" aria-label="Watch"></pre></div>
  <div class="cbar"><input id="ceq" placeholder="f(x) = Math.sin(x)*M.vec.len([x,1])"><input id="ca" value="-3.14" size="5"><input id="cb" value="3.14" size="5"><button id="cplot">Plot</button><button id="ccalc">Calc</button></div><canvas id="cplotcv"></canvas>
 </dialog>
@@ -33,6 +33,7 @@
  <label><input type="checkbox" id="vscript"> Run the script while rendering</label>
  <div id="vinfo" class="dim"></div><progress id="vprog" value="0" max="1"></progress><div id="veta" class="dim"></div><div id="vstatus" role="status"></div>
  <div class="cbar"><button id="vstart">Start export</button><button id="vcancel" hidden>Cancel</button><button id="vdl" hidden>Download</button><button id="vclose">Close</button></div></dialog>
+<dialog id="bridgeDlg"><div id="bridgebody"></div><div class="cbar"><button id="bundo" disabled>Undo last import</button><button id="bclose">Close</button></div></dialog>
 <dialog id="panel"><div id="list"></div><button id="pclose">Close</button></dialog>
  <div class="bar" aria-label="View"><button data-view="front">Front</button><button data-view="side">Side</button><button data-view="top">Top</button><button id="proj">Perspective</button><button id="edit">Edit mesh</button><button id="focus">Focus</button><button id="look">Look through</button><button id="power">Light power</button></div>
  <div class="bar" id="editbar" hidden><button data-part="vertex">Vertex</button><button data-part="edge">Edge</button><button data-part="face">Face</button><button data-part="out">Sculpt +</button><button data-part="in">Sculpt −</button><button data-part="smooth">Smooth brush</button><button data-part="flat">Flatten brush</button><button data-part="pinch">Pinch</button><button id="sym">Symmetry X</button><button id="extrude">Extrude</button><button id="inset">Inset</button><button id="delface">Delete face</button><button id="subdivide">Subdivide</button><button id="bevel">Bevel face</button><button data-cut="0">Cut X</button><button data-cut="1">Cut Y</button><button data-cut="2">Cut Z</button><button id="loop">Loop cut</button><button id="ebevel">Round bevel</button><button id="chamfer">Chamfer</button><button id="remesh">Remesh</button><button id="simplify">Simplify</button><button id="fill">Fill holes</button><button id="flip">Flip normals</button><button id="flatten">Flatten face</button><button id="merge">Merge</button><button id="mirror">Mirror X</button><button id="smooth">Smooth</button><button id="clean">Clean up</button><button data-move="0,-1">X−</button><button data-move="0,1">X+</button><button data-move="1,-1">Y−</button><button data-move="1,1">Y+</button><button data-move="2,-1">Z−</button><button data-move="2,1">Z+</button></div>
@@ -66,10 +67,13 @@
 <script src="mesh.js"></script>
 <script src="csg.js"></script>
 <script src="mathlib.js"></script>
+<script src="apimanifest.js"></script>
+<script src="bridgecore.js"></script>
 <script src="equations.js"></script>
 <script src="mp4mux.js"></script>
 <script src="sandbox.js"></script>
 <script src="code.js"></script>
+<script src="bridge.js"></script>
 <script src="videoexport.js"></script>
 <script src="foundation.js"></script>
 <script src="extras.js"></script>
