@@ -1,3 +1,4 @@
+```html
 <!doctype html>
 <html lang="en">
 <head>
@@ -26,6 +27,7 @@
 <dialog id="clistdlg"><b id="clisttitle"></b><div id="clist"></div><button id="cclosel">Close</button></dialog>
 <dialog id="askDlg"><label id="asklabel"></label><input id="askinput" autocapitalize="off"><div class="cbar"><button id="askok">OK</button><button id="askno">Cancel</button></div></dialog>
 <dialog id="eqDlg"><b>Equations</b><select id="eqkind"></select><div id="eqfields"></div><div id="eqhint" class="dim"></div>
+ <div class="cbar"><label>Start size <input id="eqs0" type="number" min="0.05" max="10" step="0.05" value="0.35" size="5"></label><label>End size <input id="eqs1" type="number" min="0.05" max="10" step="0.05" value="0.35" size="5"></label><label>Color <input id="eqcol" type="color" value="#ffa53d"></label></div>
  <div class="cbar"><button id="eqmake">Create</button><button id="eqmove">Create + moving object</button><button id="eqclose">Close</button></div><div id="eqstatus" role="status"></div></dialog>
 <dialog id="vidDlg"><b>Export video</b>
  <label>Format <select id="vformat"></select></label><label>Size <select id="vpreset"></select></label><label>Speed <select id="vfps"></select></label>
@@ -91,3 +93,4 @@
 <script src="app.js"></script>
 </body>
 </html>
+```
