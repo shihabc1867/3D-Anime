@@ -37,7 +37,8 @@ async function scenes(){
   ['Delete',async()=>{if(i===cur.active)return alert('The open scene cannot be deleted.');if(!confirm('Permanently delete scene "'+c.name+'"?'))return;cur.scenes.splice(i,1);if(i<cur.active)cur.active--;await put('projects',cur);await scenes()}]]))}
 async function pack(){
  const data=locked?cur.data:api.snap(),list=scenesOf(cur).map((c,i)=>i===cur.active?{...c,data}:c),code=(await get('meta','code:'+cur.id)||{}).value;
- return JSON.stringify({format:'studio3d',v:1,name:cur.name,data,scenes:list,active:cur.active,code})}
+ const movie=(await get('meta','movie:'+cur.id)||{}).value;
+ return JSON.stringify({format:'studio3d',v:1,name:cur.name,data,scenes:list,active:cur.active,code,movie})}
 async function trim(pid){const v=(await all('versions')).filter(x=>x.pid===pid&&(x.sid||'main')===sid()).sort((a,b)=>b.at-a.at);for(const x of v.slice(config.keep))await del('versions',x.id)}
 function flush(){
  clearTimeout(timer);timer=null;
@@ -70,7 +71,7 @@ async function projects(){
   ['Delete',async()=>{
    if(p.id===cur.id)return alert('The open project cannot be deleted.');
    if(!confirm('"'+p.name+'" and all its versions will be permanently deleted. Continue?'))return;
-   await del('projects',p.id);await del('meta','code:'+p.id);for(const v of await all('versions'))if(v.pid===p.id)await del('versions',v.id);await projects()}]]))}
+   await del('projects',p.id);await del('meta','code:'+p.id);await del('meta','movie:'+p.id);for(const v of await all('versions'))if(v.pid===p.id)await del('versions',v.id);await projects()}]]))}
 async function versions(){
  await flush();const l=(await all('versions')).filter(v=>v.pid===cur.id&&(v.sid||'main')===sid()).sort((a,b)=>b.at-a.at);open();
  if(!l.length)row('No versions',[]);
@@ -89,7 +90,9 @@ async function restore(file){
  await flush();await create(String(o.name||'Import')+' (imported)',o.data,extra);
  const c=o.code;
  if(c&&Array.isArray(c.files)&&c.files.length<=50&&c.files.every(f=>f&&typeof f.name==='string'&&/^[\w-]{1,30}\.js$/.test(f.name)&&typeof f.code==='string'&&f.code.length<500000))
-  await put('meta',{id:'code:'+cur.id,value:{v:2,files:c.files.map(f=>({name:f.name,code:f.code})),hist:{},runs:[]}})}
+  await put('meta',{id:'code:'+cur.id,value:{v:2,files:c.files.map(f=>({name:f.name,code:f.code})),hist:{},runs:[]}});
+ const mv=o.movie;
+ if(mv&&typeof mv==='object'&&Array.isArray(mv.shots)&&mv.shots.length<=200&&JSON.stringify(mv).length<20e6)await put('meta',{id:'movie:'+cur.id,value:mv})}
 async function init(a){
  api=a;
  try{
@@ -115,12 +118,14 @@ async function init(a){
  }catch(e){fail(e)}}
 addEventListener('error',e=>{if($('#status'))fail(e.message)});
 addEventListener('unhandledrejection',e=>fail(e.reason));
-window.Foundation={init,changed,config,projectName:()=>cur.name,
+window.Foundation={init,changed,config,
+ sceneList:async()=>{await flush();return scenesOf(cur).map((c,i)=>({id:c.id,name:c.name,data:i===cur.active?cur.data:c.data}))},
+ sceneActive:()=>cur?cur.active:0,
  sceneCount:async()=>{await flush();return scenesOf(cur).length},
  openScene:async i=>{await flush();if(i!==cur.active)await useScene(i)},
  get api(){return api},
  metaGet:async k=>((await get('meta',k))||{}).value,
  metaPut:(k,value)=>put('meta',{id:k,value}),
- pack,projectId:()=>cur.id,
+ pack,projectId:()=>cur.id,projectName:()=>(cur&&cur.name)||'Project',
  restore:text=>restore({text:async()=>text})};
 })();
