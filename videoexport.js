@@ -76,7 +76,7 @@ async function zip(o){
   const canvas=await render(startF+k,fps,useScript);
   const b=await new Promise(r=>canvas.toBlob(r,'image/png'));files['frame_'+String(k+1).padStart(5,'0')+'.png']=new Uint8Array(await b.arrayBuffer());progress(k+1,frames,t0)}
  if(cancelled)return null;
- return{blob:new Blob([fflate.zipSync(files,{level:0})],{type:'application/zip'}),name:'frames.zip'}}
+ return{blob:new Blob([Mp4.zip(files)],{type:'application/zip'}),name:'frames.zip'}}
 async function webm(o){
  const{p,fps,frames,startF,useScript}=o,canvas0=StudioAPI.renderFrame(),stream=canvas0.captureStream(0),track=stream.getVideoTracks()[0];
  const mime=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(m=>MediaRecorder.isTypeSupported(m));

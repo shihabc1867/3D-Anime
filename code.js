@@ -2,11 +2,7 @@
 'use strict';
 const $=s=>document.querySelector(s);
 const KW=['const','let','var','function','return','if','else','for','while','break','continue','new','true','false','null','undefined','of','in','typeof','class','throw','try','catch'];
-const API0=['M','param','log','watch','scene','add','onFrame','random','seed','fps','frame','time','mesh','curve','particles','camera','require','exports','update','Math','scene.get','scene.names','camera.set','camera.get','position.set','rotation.set','scale.set',
- 'M.vec.add','M.vec.sub','M.vec.mul','M.vec.dot','M.vec.cross','M.vec.len','M.vec.norm','M.vec.lerp','M.mat.identity','M.mat.mul','M.mat.translate','M.mat.scale','M.mat.rotX','M.mat.rotY','M.mat.rotZ','M.mat.apply','M.mat.transpose','M.mat.inverse',
- 'M.quat.fromAxisAngle','M.quat.mul','M.quat.rotate','M.quat.slerp','M.quat.toEuler','M.complex.mul','M.complex.add','M.complex.abs','M.complex.exp','M.calculus.derivative','M.calculus.integral','M.calculus.solve','M.calculus.rk4','M.calculus.ode',
- 'M.physics.projectile','M.physics.spring','M.physics.pendulum','M.geometry.surface','M.geometry.revolve','M.interp.lerp','M.interp.smoothstep','M.interp.bezier','M.interp.catmull','M.ease.inOutQuad','M.ease.outBounce','M.ease.outElastic','M.noise','M.rng'];
-const API=[...new Set((window.ApiManifest?ApiManifest.completions():[]).concat(API0))];
+const API=[...new Set([...ApiManifest.completions(),'Math'])];
 const EXAMPLES={
  'Orbit':'const ball=add("sphere",{name:"Orbiter",color:"#ffa53d"});\nonFrame((t)=>{\n  const r=param("radius",3,1,6),w=param("speed",1,0,4);\n  ball.position.set(r*Math.cos(w*t),1,r*Math.sin(w*t));\n});\n',
  'Wave surface':'onFrame((t)=>{\n  mesh("Wave",M.geometry.surface((u,v)=>[(u-.5)*6,Math.sin(u*10+t*2)*0.3*Math.cos(v*8),(v-.5)*6],30,30));\n});\n',
@@ -62,7 +58,7 @@ function tabs(){
  const c=$('#ctabs');c.textContent='';
  data.files.forEach(f=>{const b=document.createElement('button');b.textContent=f.name;b.className=f.name===cur?'on':'';b.onclick=()=>{store();cur=f.name;show()};c.appendChild(b)})}
 function show(){tabs();errLines={};$('#ctext').value=file().code;ustack=[file().code];uidx=0;paint();complete();queueCheck()}
-function store(){const f=file();if(f&&f.code!==$('#ctext').value){f.code=$('#ctext').value;persist()}}
+function store(){const f=file();if(f&&f.code!==$('#ctext').value){f.code=$('#ctext').value;return persist()}return Promise.resolve()}
 function pushUndo(){const v=$('#ctext').value;if(v!==ustack[uidx]){ustack=ustack.slice(0,uidx+1);ustack.push(v);if(ustack.length>200)ustack.shift();uidx=ustack.length-1}}
 function undoRedo(d){pushUndo();const i=uidx+d;if(i<0||i>=ustack.length)return;uidx=i;$('#ctext').value=ustack[i];onEdit(true)}
 function words(){const w=new Set([...KW,...API]);data.files.forEach(f=>(f.code.match(/[A-Za-z_]\w{2,}/g)||[]).forEach(x=>w.add(x)));return[...w]}
@@ -205,6 +201,22 @@ window.CodeRunner={
  async frame(i){const fps=StudioAPI.fps(),x=await call({type:'frame',t:i/fps,dt:1/fps,frame:i,...scene0()},3000);if(x.type==='error')throw new Error(x.message+(x.line?' (line '+x.line+')':''));apply(x)},
  end(){kill('Done')},
  async hasScript(){await loadData();return data.runs.some(r=>r.result==='ok'||r.result==='running'||r.result==='baked')}};
+/* used by the AI bridge: read project scripts, apply an approved import, roll it back */
+async function ensure(){if($('#codeDlg').open)await store();await loadData()}
+window.CodeAccess={
+ async state(){await ensure();return{files:data.files.map(f=>({name:f.name,code:f.code})),current:cur,hist:Object.fromEntries(Object.entries(data.hist).map(([k,v])=>[k,v.map(()=>1)])),runs:(data.runs||[]).slice(-10),lastImport:(data.imports||[]).slice(-1)[0]||null}},
+ async apply(files,label){
+  await ensure();const rec={at:Date.now(),label,files:[]};
+  files.forEach(f=>{const old=data.files.find(x=>x.name===f.name);
+   if(old){snapshot(old);rec.files.push({name:f.name,old:old.code,new:f.code});old.code=f.code;snapshot(old)}
+   else{data.files.push({name:f.name,code:f.code});rec.files.push({name:f.name,old:null,new:f.code});snapshot(data.files[data.files.length-1])}});
+  data.imports=(data.imports||[]).concat(rec).slice(-10);await persist();if($('#codeDlg').open)show();return rec},
+ async rollback(){
+  await ensure();const rec=(data.imports||[]).pop();if(!rec)return null;
+  rec.files.forEach(f=>{const i=data.files.findIndex(x=>x.name===f.name);
+   if(f.old===null){if(i>=0&&data.files.length>1)data.files.splice(i,1)}else if(i>=0){snapshot(data.files[i]);data.files[i].code=f.old;snapshot(data.files[i])}else data.files.push({name:f.name,code:f.old})});
+  if(!data.files.some(f=>f.name===cur))cur=data.files[0].name;
+  await persist();if($('#codeDlg').open)show();return rec}};
 /* ---------- history, runs, files ---------- */
 function panelRow(label,buttons){
  const d=document.createElement('div');d.className='row';const s=document.createElement('span');s.textContent=label;d.appendChild(s);
@@ -308,13 +320,5 @@ const sym=$('#csym');['(',')','{','}','[',']',';','=','+','-','*','/','^',',','.
 const ta=$('#ctext');ta.addEventListener('input',()=>onEdit());ta.addEventListener('scroll',syncScroll);ta.addEventListener('click',complete);ta.addEventListener('keyup',e=>{if(e.key.startsWith('Arrow'))complete()});
 ta.addEventListener('keydown',e=>{if(e.key==='Tab'){e.preventDefault();insertText('  ')}});
 $('#pcode').onclick=async()=>{try{await loadData();show();$('#codeDlg').showModal();status('Ready')}catch(e){alert('Could not open the code editor: '+e.message)}};
-/* used by the AI bridge (bridge.js) */
-window.CodePanel={
- async ready(){if(!data)await loadData()},
- get data(){return data},current:()=>cur,
- sync(){if($('#codeDlg').open&&data)store()},
- persist,snapshot,
- refresh(){if(!data)return;if(!data.files.some(f=>f.name===cur))cur=data.files[0].name;if($('#codeDlg').open)show();else tabs()},
- async check(files){const r=await call({type:'check',files},2000);return r.errors||[]}};
 requestAnimationFrame(loop);
 })();

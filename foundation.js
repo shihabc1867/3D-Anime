@@ -13,15 +13,10 @@ const note=m=>{$('#status').textContent=m};
 const fail=e=>{console.error(e);note('⚠ Error: '+((e&&e.message)||e)+' — back up now')};
 const nums=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(Number.isFinite);
 const poseOk=p=>p&&nums(p.p,3)&&nums(p.r,3)&&nums(p.s,3)&&typeof p.c==='string';
-const skinOk=k=>Array.isArray(k.b)&&k.b.length<=64&&k.b.every(x=>typeof x==='string')&&Array.isArray(k.i)&&k.i.length===k.b.length&&k.i.every(a=>Array.isArray(a)&&a.length===16&&a.every(Number.isFinite))&&Array.isArray(k.m)&&k.m.length===16&&k.m.every(Number.isFinite);
 function check(s){
  const o=JSON.parse(s);
  if(!o||!Array.isArray(o.list)||!o.list.every(m=>poseOk(m)&&api.types.includes(m.t)&&(!m.mesh||Array.isArray(m.mesh.v)&&m.mesh.v.length%3===0&&m.mesh.v.every(Number.isFinite)&&Array.isArray(m.mesh.f)&&m.mesh.f.every(i=>Number.isInteger(i)&&i>=0&&i<m.mesh.v.length/3))&&(m.k||[]).every(k=>poseOk(k)&&Number.isFinite(k.t)))
-  ||!(o.camKeys||[]).every(k=>nums(k.g,3)&&[k.t,k.a,k.b,k.d].every(Number.isFinite))
-  ||!(o.markers||[]).every(m=>m&&Number.isFinite(m.t)&&typeof m.name==='string')
-  ||!(o.layers||[]).every(l=>l&&typeof l.id==='string'&&typeof l.name==='string'&&Number.isFinite(l.wt)&&['override','add'].includes(l.mode))
-  ||!o.list.every(m=>(m.len===undefined||Number.isFinite(m.len))&&(!m.skin||skinOk(m.skin))&&(!m.bone||typeof m.bone.g==='string'&&typeof m.bone.tpl==='string'&&typeof m.bone.name==='string')&&(!m.face||m.face&&typeof m.face.part==='string'))
-  ||!o.list.every(m=>Object.values(m.lk||{}).every(a=>Array.isArray(a)&&a.every(k=>poseOk(k)&&Number.isFinite(k.t)))))throw new Error('Invalid project data');
+  ||!(o.camKeys||[]).every(k=>nums(k.g,3)&&[k.t,k.a,k.b,k.d].every(Number.isFinite)))throw new Error('Invalid project data');
  return s}
 const empty=()=>JSON.stringify({count:0,dur:5,camKeys:[],sel:-1,list:[]});
 const addVersion=(pid,data)=>put('versions',{id:uid(),pid,sid:sid(),data,at:Date.now()});
@@ -120,12 +115,12 @@ async function init(a){
  }catch(e){fail(e)}}
 addEventListener('error',e=>{if($('#status'))fail(e.message)});
 addEventListener('unhandledrejection',e=>fail(e.reason));
-window.Foundation={init,changed,config,
+window.Foundation={init,changed,config,projectName:()=>cur.name,
  sceneCount:async()=>{await flush();return scenesOf(cur).length},
  openScene:async i=>{await flush();if(i!==cur.active)await useScene(i)},
  get api(){return api},
  metaGet:async k=>((await get('meta',k))||{}).value,
  metaPut:(k,value)=>put('meta',{id:k,value}),
- pack,projectId:()=>cur.id,projectName:()=>(cur&&cur.name)||'Project',
+ pack,projectId:()=>cur.id,
  restore:text=>restore({text:async()=>text})};
 })();
