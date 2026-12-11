@@ -1,136 +1,198 @@
-/* Pure logic of the AI bridge: no DOM. Tested in Node (tests/bridge.test.js). */
+/* AI bridge, pure logic (no DOM): builds the text you send to an AI, reads the AI's reply, diffs it and checks it against the real Studio API.
+   Nothing here runs any code. Tested in Node (tests/bridgecore.test.js, tests/bridgemodel.test.js). */
 (function(g){
 'use strict';
 const API=typeof ApiManifest!=='undefined'?ApiManifest:require('./apimanifest.js');
-const NAME=/^[\w-]{1,30}\.js$/;
-/* ---------- reading an AI reply ---------- */
-function parseReply(text,currentFile){
- const out={files:[],notes:'',problems:[]};
- text=String(text||'').replace(/\r\n/g,'\n');
- if(text.length>1000000){out.problems.push('The reply is too large (limit 1 MB).');return out}
- const re=/```([^\n`]*)\n([\s\S]*?)```/g;let m,last=0,idx=0,notes=[],unnamed=[];
- while((m=re.exec(text))){
-  idx++;const before=text.slice(last,m.index);notes.push(before);last=re.lastIndex;
-  const info=m[1].trim(),lang=(info.split(/\s+/)[0]||'').toLowerCase().replace(/:.*/,'');
-  let code=m[2];
-  if(lang&&!['js','javascript','jsx','mjs','file','filename'].includes(lang)&&!/\.js\b/.test(info)){out.problems.push('Block '+idx+' is "'+lang+'", not JavaScript, and was ignored.');continue}
-  let name,raw=/(?:file(?:name)?|name|path)\s*[:=]\s*(.+)$/i.exec(info);
-  if(raw)name=raw[1].trim().replace(/^["']|["']$/g,'');else name=(/([\w./-]+\.js)\b/.exec(info)||[])[1];
-  if(!name){const f=/^\s*\/\/\s*(?:file(?:name)?|path)\s*:\s*([\w./-]+\.js)\s*$/im.exec(code.split('\n')[0]||'');if(f)name=f[1]}
-  if(!name){const near=before.slice(-240).split('\n').filter(l=>l.trim()).slice(-2).join(' '),all=[...near.matchAll(/([\w./-]+\.js)\b/g)];if(all.length)name=all[all.length-1][1]}
-  if(name){name=name.split('/').pop();if(!NAME.test(name)){out.problems.push('File name "'+name+'" is not allowed (use letters, numbers, - or _ and end with .js).');continue}}
-  if(code.length>200000){out.problems.push('Block '+idx+' is larger than 200 KB and was ignored.');continue}
-  (name?out.files:unnamed).push({name,code:code.replace(/\n$/,'')+'\n'})}
- notes.push(text.slice(last));
- if(unnamed.length===1&&currentFile){out.files.push({name:currentFile,code:unnamed[0].code,guessed:true});out.problems.push('The code block had no file name, so it is treated as '+currentFile+'.')}
- else if(unnamed.length){out.problems.push(unnamed.length+' code block(s) have no file name, so they were ignored. Ask the AI to start each block with: ```js file: name.js')}
- if(!idx&&!out.files.length)out.problems.push('No code block found. Ask the AI to reply with fenced code blocks (```js file: main.js).');
- const byName=new Map();out.files.forEach(f=>{if(byName.has(f.name))out.problems.push(f.name+' appears twice; the last one is used.');byName.set(f.name,f)});
- out.files=[...byName.values()];
- if(out.files.length>20){out.problems.push('More than 20 files; only the first 20 are used.');out.files.length=20}
- out.notes=notes.join('\n').replace(/\n{3,}/g,'\n\n').trim().slice(0,1200);
+const NAME_RE=/^[\w-]{1,30}\.js$/,MAX_FILE=200000,MAX_CTX=60000;
+
+/* ---------- context sent to the AI ---------- */
+function buildContext(o){
+ const L=[],objs=o.objects||[],files=o.files||[];
+ L.push('# Task for you, the AI assistant');
+ L.push('I am making a 3D animation in "3D Studio", a free web app on my phone. Animations are written as small JavaScript files that run inside a sandbox in the app. Please write or change those files for me.');
+ L.push('');
+ L.push('## Rules');
+ L.push('- Use ONLY the functions listed under "Studio API" below. Do not invent functions. If something is not possible with them, say so instead of guessing.');
+ L.push('- Reply with complete files, not fragments. Put each file in its own code block whose first line is exactly: ```js file: NAME.js');
+ L.push('- File names use letters, digits, - or _ and end with .js (at most 30 characters, at most 20 files in the project). main.js runs first. Other files are loaded with require("name.js") and share things with exports.name = value.');
+ L.push('- Animation must be repeatable: use onFrame((t, dt, frame) => { ... }) and the value t (seconds). Use random() and not Math.random(). Do not use Date, timers, the page (document, window), the network or imports. The same script must give the same picture every time.');
+ L.push('- Give each slider a name with param("name", default, min, max).');
+ L.push('- After the code blocks, write one or two plain sentences saying what you changed.');
+ L.push('');
+ L.push('## Studio API');
+ L.push(API.docText());
+ L.push('');
+ L.push('## My project');
+ L.push('Name: '+(o.projectName||'Project'));
+ L.push('Length: '+o.dur+' s, '+o.fps+' frames per second, render range '+(o.range?o.range[0]+' to '+o.range[1]+' s':'whole animation'));
+ if(o.camera)L.push('Preview camera: angle '+fx(o.camera.theta)+', tilt '+fx(o.camera.phi)+', distance '+fx(o.camera.dist)+', looking at ['+(o.camera.target||[]).map(fx).join(', ')+']');
+ L.push('Objects in the scene ('+objs.length+'):');
+ objs.slice(0,60).forEach(m=>L.push('- "'+m.name+'" ('+m.type+') at ['+(m.position||[]).map(fx).join(', ')+'], colour '+m.color+(m.keys?', '+m.keys+' keyframes':'')+(m.script?', made by a script':'')));
+ if(objs.length>60)L.push('- ... and '+(objs.length-60)+' more');
+ L.push('');
+ const errs=(o.runs||[]).filter(r=>r.result==='error'&&r.message).slice(-3);
+ if(o.includeScripts!==false){
+  L.push('## My scripts (the open file is '+(o.current||'main.js')+')');
+  let used=0;
+  files.forEach(f=>{
+   const hist=o.hist&&o.hist[f.name]?o.hist[f.name].length:0;
+   let code=f.code;if(used+code.length>MAX_CTX){code=code.slice(0,Math.max(0,MAX_CTX-used))+'\n// ... cut: the file is too long to send';}
+   used+=code.length;
+   L.push('```js file: '+f.name);L.push(code.replace(/\n$/,''));L.push('```');
+   if(hist)L.push('('+f.name+' has '+hist+' saved versions in the app)')})}
+ else L.push('## My scripts\n(not included, please write new files)');
+ L.push('');
+ if(errs.length){L.push('## Last errors from running my script');errs.forEach(r=>L.push('- '+r.message));L.push('')}
+ L.push('## What I want');
+ L.push((o.request||'').trim()||'(write your request here)');
+ return L.join('\n')}
+const fx=v=>Number.isFinite(v)?+(+v).toFixed(2):v;
+
+/* ---------- reading the AI's reply ---------- */
+function parseReply(text,current){
+ const out={files:[],notes:'',problems:[]},src=String(text||'').replace(/\r\n?/g,'\n'),lines=src.split('\n');
+ const blocks=[],prose=[];let i=0;
+ while(i<lines.length){
+  const m=/^\s*```\s*([^\n]*)$/.exec(lines[i]);
+  if(!m){prose.push(lines[i]);i++;continue}
+  const head=m[1].trim(),body=[];i++;
+  while(i<lines.length&&!/^\s*```\s*$/.test(lines[i])){body.push(lines[i]);i++}
+  const closed=i<lines.length;if(closed)i++;
+  blocks.push({head,body:body.join('\n'),closed})}
+ out.notes=prose.join(' ').replace(/\s+/g,' ').trim().slice(0,600);
+ const js=[];let other=0;
+ blocks.forEach(b=>{
+  const lang=(/^([A-Za-z0-9+#-]*)/.exec(b.head)||['',''])[1].toLowerCase();
+  if(lang&&lang!=='js'&&lang!=='javascript'&&lang!=='mjs'){other++;return}
+  let name=null;const hm=/(?:file(?:name)?|name)\s*[:=]\s*["']?([^\s"']+)/i.exec(b.head);if(hm)name=hm[1];
+  let body=b.body;
+  if(!name){const fm=/^\s*\/\/\s*file(?:name)?\s*:\s*([^\s]+)\s*\n/i.exec(body);if(fm){name=fm[1];body=body.slice(fm[0].length)}}
+  if(!b.closed)out.problems.push('A code block was not closed with ```, so the end of the reply may be missing.');
+  js.push({name,code:body.replace(/\s+$/,'')+'\n'})});
+ const named=js.filter(b=>b.name),unnamed=js.filter(b=>!b.name);
+ const seen=new Map();
+ named.forEach(b=>{
+  if(!NAME_RE.test(b.name)){out.problems.push('"'+b.name.slice(0,40)+'" is not a valid file name. Use letters, digits, - or _ and end with .js.');return}
+  if(b.code.length>MAX_FILE){out.problems.push(b.name+' is too large ('+b.code.length+' characters).');return}
+  if(seen.has(b.name))out.problems.push(b.name+' appears twice in the reply; the last one is used.');
+  seen.set(b.name,b.code)});
+ seen.forEach((code,name)=>out.files.push({name,code}));
+ if(unnamed.length){
+  if(named.length)out.problems.push(unnamed.length+' code block(s) have no file name and were ignored.');
+  else if(unnamed.length===1){
+   if(unnamed[0].code.length>MAX_FILE)out.problems.push('The code block is too large.');
+   else{out.files.push({name:current||'main.js',code:unnamed[0].code,guessed:true});out.problems.push('The code block has no file name, so it replaces the file you have open ('+(current||'main.js')+').')}}
+  else out.problems.push('There are '+unnamed.length+' code blocks and no file name, so I cannot tell where each belongs. Ask the AI to start each block with: ```js file: NAME.js')}
+ if(!out.files.length&&!out.problems.length)out.problems.push(js.length||other?'The reply has no JavaScript code block.':'No code block found in the reply. Paste the whole answer, including the lines that start with ```.');
  return out}
-/* ---------- line diff ---------- */
+
+/* ---------- diff ---------- */
 function diffLines(a,b){
- const A=a.split('\n'),B=b.split('\n');
- if(A[A.length-1]==='')A.pop();if(B[B.length-1]==='')B.pop();
- let s=0;while(s<A.length&&s<B.length&&A[s]===B[s])s++;
- let ea=A.length,eb=B.length;while(ea>s&&eb>s&&A[ea-1]===B[eb-1]){ea--;eb--}
- const x=A.slice(s,ea),y=B.slice(s,eb);
- let mid;
- if(x.length*y.length>4e6){mid=[...x.map(t=>({t:'-',s:t})),...y.map(t=>({t:'+',s:t}))]}
+ const sp=v=>v===''?[]:String(v).replace(/\n$/,'').split('\n'),x=sp(a),y=sp(b);
+ let s=0;while(s<x.length&&s<y.length&&x[s]===y[s])s++;
+ let e=0;while(e<x.length-s&&e<y.length-s&&x[x.length-1-e]===y[y.length-1-e])e++;
+ const A=x.slice(s,x.length-e),B=y.slice(s,y.length-e),ops=[];
+ for(let i=0;i<s;i++)ops.push({t:' ',s:x[i]});
+ if(A.length*B.length>2500000){A.forEach(l=>ops.push({t:'-',s:l}));B.forEach(l=>ops.push({t:'+',s:l}))}
  else{
-  const n=x.length,m=y.length,L=Array.from({length:n+1},()=>new Uint16Array(m+1));
-  for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)L[i][j]=x[i]===y[j]?L[i+1][j+1]+1:Math.max(L[i+1][j],L[i][j+1]);
-  mid=[];let i=0,j=0;
-  while(i<n&&j<m){if(x[i]===y[j]){mid.push({t:' ',s:x[i]});i++;j++}else if(L[i+1][j]>=L[i][j+1]){mid.push({t:'-',s:x[i++]})}else mid.push({t:'+',s:y[j++]})}
-  while(i<n)mid.push({t:'-',s:x[i++]});while(j<m)mid.push({t:'+',s:y[j++]})}
- return[...A.slice(0,s).map(t=>({t:' ',s:t})),...mid,...A.slice(ea).map(t=>({t:' ',s:t}))]}
+  const n=A.length,m=B.length,d=Array.from({length:n+1},()=>new Uint32Array(m+1));
+  for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)d[i][j]=A[i]===B[j]?d[i+1][j+1]+1:Math.max(d[i+1][j],d[i][j+1]);
+  let i=0,j=0;
+  while(i<n&&j<m){if(A[i]===B[j]){ops.push({t:' ',s:A[i]});i++;j++}else if(d[i+1][j]>=d[i][j+1]){ops.push({t:'-',s:A[i]});i++}else{ops.push({t:'+',s:B[j]});j++}}
+  while(i<n)ops.push({t:'-',s:A[i++]});while(j<m)ops.push({t:'+',s:B[j++]})}
+ for(let i=x.length-e;i<x.length;i++)ops.push({t:' ',s:x[i]});
+ return ops}
 const diffStats=ops=>({added:ops.filter(o=>o.t==='+').length,removed:ops.filter(o=>o.t==='-').length});
-function diffText(ops,ctx=2){
+function diffText(ops,ctx){
  const keep=new Array(ops.length).fill(false);
  ops.forEach((o,i)=>{if(o.t!==' ')for(let k=Math.max(0,i-ctx);k<=Math.min(ops.length-1,i+ctx);k++)keep[k]=true});
- const out=[];let skipped=0;
- ops.forEach((o,i)=>{if(keep[i]){if(skipped){out.push({t:'…',s:skipped+' unchanged lines'});skipped=0}out.push(o)}else skipped++});
- if(skipped)out.push({t:'…',s:skipped+' unchanged lines'});return out}
-/* ---------- compatibility check ---------- */
-const JS_GLOBALS=new Set('Math JSON Number String Array Object Boolean Symbol Date Set Map WeakMap WeakSet Promise RegExp Error TypeError RangeError SyntaxError parseFloat parseInt isNaN isFinite Float32Array Float64Array Int32Array Uint8Array Uint16Array Uint32Array Infinity NaN undefined console BigInt structuredClone encodeURIComponent decodeURIComponent'.split(' '));
-const KEYWORDS=new Set('if for while switch catch function return typeof new delete void await async yield class super import export else do try with in of instanceof throw case default var let const'.split(' '));
-const FORBIDDEN={document:'The page (DOM) is not available inside scripts.',window:'There is no window in scripts.',fetch:'Network access is blocked in scripts.',XMLHttpRequest:'Network access is blocked in scripts.',localStorage:'Storage is not available in scripts.',indexedDB:'Storage is not available in scripts.',setInterval:'Timers are not supported; use onFrame.',setTimeout:'Timers are not supported; use onFrame and time().',requestAnimationFrame:'Use onFrame instead.',alert:'Dialogs are not available; use log().',prompt:'Dialogs are not available; use param() for inputs.',import:'ES imports are not supported; use require("file.js").',THREE:'Three.js is not exposed to scripts; use add(), mesh() and camera.'};
-function mask(code){return code.replace(/\/\/.*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`/g,s=>s.replace(/[^\n]/g,' '))}
-function lev(a,b){const d=Array.from({length:a.length+1},(_,i)=>[i,...Array(b.length).fill(0)]);for(let j=1;j<=b.length;j++)d[0][j]=j;
- for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[a.length][b.length]}
-const suggest=(w,list)=>{const lw=w.toLowerCase(),inc=list.filter(x=>x.length>=3&&lw.includes(x.toLowerCase())).sort((p,q)=>q.length-p.length)[0];if(inc)return inc;const best=list.map(x=>[x,lev(w.toLowerCase(),x.toLowerCase())]).sort((p,q)=>p[1]-q[1])[0];return best&&best[1]<=Math.max(2,Math.floor(w.length/3))?best[0]:null};
+ const out=[];let skip=0;
+ ops.forEach((o,i)=>{if(keep[i]){if(skip){out.push({t:'…',s:skip+' unchanged lines'});skip=0}out.push(o)}else skip++});
+ if(skip&&out.length)out.push({t:'…',s:skip+' unchanged lines'});
+ return out}
+
+/* ---------- is the code made only of things Studio really has? ---------- */
+// replace comments and the inside of strings by spaces, keep line breaks and length
+function clean(code){
+ let o='',i=0;const n=code.length;
+ const blank=s=>s.replace(/[^\n]/g,' ');
+ while(i<n){
+  const c=code[i],d=code[i+1];
+  if(c==='/'&&d==='/'){let j=code.indexOf('\n',i);if(j<0)j=n;o+=blank(code.slice(i,j));i=j}
+  else if(c==='/'&&d==='*'){let j=code.indexOf('*/',i+2);j=j<0?n:j+2;o+=blank(code.slice(i,j));i=j}
+  else if(c==='"'||c==="'"||c==='`'){let j=i+1;while(j<n&&code[j]!==c){if(code[j]==='\\')j++;else if(c!=='`'&&code[j]==='\n')break;j++}
+   j=Math.min(n,j+1);o+=c+blank(code.slice(i+1,j-1))+(code[j-1]===c?c:'');i=j}
+  else{o+=c;i++}}
+ return o}
+const FORBIDDEN={
+ document:'the page is not available: scripts run in a sandbox. Create things with add(), mesh() or curve().',window:'the page is not available: scripts run in a sandbox.',self:'not available in the sandbox.',globalThis:'not available in the sandbox.',
+ fetch:'the network is blocked.',XMLHttpRequest:'the network is blocked.',WebSocket:'the network is blocked.',importScripts:'not available; use require("file.js") for your own files.',
+ indexedDB:'storage is blocked.',localStorage:'storage is blocked.',sessionStorage:'storage is blocked.',navigator:'not available in the sandbox.',
+ eval:'not allowed.',setTimeout:'timers are not allowed; animate with onFrame((t) => { ... }).',setInterval:'timers are not allowed; animate with onFrame((t) => { ... }).',requestAnimationFrame:'use onFrame((t) => { ... }) instead.',
+ alert:'not available; use log("text").',prompt:'not available; use param("name", default, min, max) for inputs.',confirm:'not available.',
+ THREE:'Three.js is not available inside scripts. Use add(), mesh() and curve().',postMessage:'not available.',Worker:'not available.'};
+const KEYWORDS=new Set(['if','for','while','switch','catch','function','return','typeof','new','await','async','else','do','try','throw','delete','void','in','of','instanceof','yield','super','case','default','with','class','import','export','let','const','var']);
+function ids(s){return s.match(/[A-Za-z_$][\w$]*/g)||[]}
+function declared(c){
+ const d=new Set();
+ let m;
+ const decl=/\b(?:const|let|var)\s+([^;\n]+)/g;
+ while((m=decl.exec(c))){
+  let depth=0,part='';const parts=[];
+  for(const ch of m[1]){if('([{'.includes(ch))depth++;else if(')]}'.includes(ch))depth--;if(ch===','&&depth<=0){parts.push(part);part=''}else part+=ch}
+  parts.push(part);
+  parts.forEach(p=>{p=p.trim();if(/^[\[{]/.test(p)){ids(p.split('=')[0]).forEach(x=>d.add(x));const mm=/^[\[{][^\]}]*[\]}]/.exec(p);if(mm)ids(mm[0]).forEach(x=>d.add(x))}else{const k=/^[A-Za-z_$][\w$]*/.exec(p);if(k)d.add(k[0])}})}
+ const dd=/\b(?:const|let|var)\s*[\[{]([^\]}]*)[\]}]/g;while((m=dd.exec(c)))ids(m[1]).forEach(x=>d.add(x));
+ const fn=/\b(?:function|class)\s*\*?\s*([A-Za-z_$][\w$]*)/g;while((m=fn.exec(c)))d.add(m[1]);
+ const pr=/\bfunction\s*[\w$]*\s*\(([^()]*)\)/g;while((m=pr.exec(c)))ids(m[1]).forEach(x=>d.add(x));
+ const ar=/\(([^()]*)\)\s*=>/g;while((m=ar.exec(c)))ids(m[1]).forEach(x=>d.add(x));
+ const ar1=/([A-Za-z_$][\w$]*)\s*=>/g;while((m=ar1.exec(c)))d.add(m[1]);
+ const ct=/\bcatch\s*\(\s*([A-Za-z_$][\w$]*)/g;while((m=ct.exec(c)))d.add(m[1]);
+ const me=/(?:^|[\s,{};])(?:async\s+|static\s+|get\s+|set\s+)?([A-Za-z_$][\w$]*)\s*\(([^()]*)\)\s*\{/g;while((m=me.exec(c))){if(!KEYWORDS.has(m[1])){d.add(m[1]);ids(m[2]).forEach(x=>d.add(x))}}
+ return d}
+const lineAt=(c,pos)=>{let n=1;for(let i=0;i<pos;i++)if(c.charCodeAt(i)===10)n++;return n};
 function checkCompat(code){
- const errors=[],warnings=[],text=mask(code),lineAt=i=>text.slice(0,i).split('\n').length;
- const mem=API.members(),paths=API.paths(),globalsOk=new Set(API.GLOBALS.map(g=>g[0].split('.')[0]));
- const declared=new Set(['require','exports','module','update']);
- const grab=s=>(s.match(/[A-Za-z_$][\w$]*/g)||[]).forEach(w=>declared.add(w));
- for(const m of text.matchAll(/\bfunction\s*\*?\s*([A-Za-z_$][\w$]*)/g))declared.add(m[1]);
- for(const m of text.matchAll(/\b(?:const|let|var)\s+([^=;]+?)(?==|;|\bof\b|\bin\b|\n)/g))grab(m[1]);
- for(const m of text.matchAll(/\(([^()]*)\)\s*=>/g))grab(m[1]);
- for(const m of text.matchAll(/function\s*[\w$]*\s*\(([^()]*)\)/g))grab(m[1]);
- for(const m of text.matchAll(/([A-Za-z_$][\w$]*)\s*=>/g))declared.add(m[1]);
- for(const m of text.matchAll(/\bcatch\s*\(\s*([\w$]+)/g))declared.add(m[1]);
- for(const m of text.matchAll(/(?:^|[{,;\n])\s*(?:static\s+|async\s+|get\s+|set\s+)?([A-Za-z_$][\w$]*)\s*\([^()]*\)\s*\{/g))declared.add(m[1]);
- for(const m of text.matchAll(/\bclass\s+([A-Za-z_$][\w$]*)/g))declared.add(m[1]);
- // M.a.b paths
- for(const m of text.matchAll(/(?<![.\w$])M((?:\.[A-Za-z_$][\w$]*)+)/g)){
-  const parts=m[1].slice(1).split('.');let prefix='M',ok=true;
-  for(const p of parts){const list=mem[prefix]||[];if(!list.includes(p)){errors.push({line:lineAt(m.index),msg:'M.'+parts.join('.')+' does not exist.'+(suggest(p,list)?' Did you mean '+prefix+'.'+suggest(p,list)+'?':' Available in '+prefix+': '+list.join(', '))});ok=false;break}
-   if(!mem[prefix+'.'+p])break;prefix+='.'+p}}
- // scene.x / camera.x
- for(const root of['scene','camera'])for(const m of text.matchAll(new RegExp('(?<![.\\w$])'+root+'\\.([A-Za-z_$][\\w$]*)','g')))
-  if(!mem[root].includes(m[1]))errors.push({line:lineAt(m.index),msg:root+'.'+m[1]+' does not exist.'+(suggest(m[1],mem[root])?' Did you mean '+root+'.'+suggest(m[1],mem[root])+'?':' Available: '+mem[root].join(', '))});
- // forbidden names
- for(const[name,why]of Object.entries(FORBIDDEN))for(const m of text.matchAll(new RegExp('(?<![.\\w$])'+name+'\\b','g')))errors.push({line:lineAt(m.index),msg:name+' is not available. '+why});
- // bare calls
- const known=[...globalsOk,...JS_GLOBALS];
- for(const m of text.matchAll(/(?<![.\w$])([A-Za-z_$][\w$]*)\s*\(/g)){
-  const w=m[1];if(KEYWORDS.has(w)||declared.has(w)||JS_GLOBALS.has(w)||globalsOk.has(w)||FORBIDDEN[w])continue;
-  const s=suggest(w,[...globalsOk]);
-  errors.push({line:lineAt(m.index),msg:w+'() is not a Studio function and is not defined in this file.'+(s?' Did you mean '+s+'()?':'')})}
- // advice
- if(/\bMath\.random\s*\(/.test(text))warnings.push({line:lineAt(text.search(/\bMath\.random\s*\(/)),msg:'Math.random() is not repeatable, so exported video can differ. Use random() with seed().'});
- if(/\bDate\.now\s*\(|\bperformance\.now\s*\(|new\s+Date\b/.test(text))warnings.push({line:lineAt(text.search(/Date\.now|performance\.now|new\s+Date/)),msg:'Real-time clocks make exports differ from preview. Use the t given to onFrame.'});
- if(/\bupdate\s*\(/.test(text)&&/function\s+update\b/.test(text))warnings.push({line:lineAt(text.search(/function\s+update\b/)),msg:'Old-style update(t, dt) still works, but onFrame((t, dt, frame) => {...}) is preferred.'});
- const seen=new Set();const uniq=a=>a.filter(e=>{const k=e.line+e.msg;if(seen.has(k))return false;seen.add(k);return true});
- return{errors:uniq(errors).sort((a,b)=>a.line-b.line),warnings:uniq(warnings)}}
-/* ---------- context for the AI ---------- */
-function buildContext(c){
- const L=[],fmt=a=>'['+a.map(x=>Math.round(x*1000)/1000).join(', ')+']';
- L.push('# 3D Studio project context','',
-  'Project: '+c.projectName+' | Animation: '+c.dur+' s, '+c.fps+' fps, range '+c.range[0]+'–'+c.range[1]+' s',
-  'Viewport camera: theta '+c.camera.theta.toFixed(2)+', phi '+c.camera.phi.toFixed(2)+', dist '+c.camera.dist.toFixed(1)+', target '+fmt(c.camera.target),'');
- L.push('## Scene objects ('+c.objects.length+')');
- c.objects.slice(0,60).forEach(o=>L.push('- "'+o.name+'" ('+o.type+') position '+fmt(o.position)+' rotation '+fmt(o.rotation)+' scale '+fmt(o.scale)+' color '+o.color+(o.opacity<1?' opacity '+o.opacity:'')+(o.keys?'; '+o.keys+' keyframes':'')+(o.script?'; created by a script':'')));
- if(c.objects.length>60)L.push('- … and '+(c.objects.length-60)+' more objects (not listed)');
- L.push('');
- if(c.includeScripts){
-  L.push('## Scripts');let budget=30000;
-  c.files.forEach(f=>{
-   const lines=f.code.split('\n').length;
-   let code=f.code;if(f.name!==c.current&&code.length>budget){code=code.slice(0,Math.max(0,budget))+'\n// … (file truncated for size)'}
-   budget-=code.length;
-   L.push('### '+f.name+' ('+lines+' lines'+(f.name===c.current?', open in the editor':'')+')','```js file: '+f.name,code.replace(/\n$/,''),'```','')});
-  const versions=Object.entries(c.hist||{}).map(([n,h])=>n+': '+h.length).join(', ');
-  if(versions)L.push('Saved versions per file: '+versions,'')}
- const errs=(c.runs||[]).filter(r=>r.result==='error').slice(-3);
- L.push('## Recent runs');
- if(!(c.runs||[]).length)L.push('- No runs yet.');
- (c.runs||[]).slice(-5).forEach(r=>L.push('- '+new Date(r.at).toLocaleString()+': '+r.result+(r.message?' — '+r.message:'')));
- if(errs.length)L.push('','Most recent error: '+errs[errs.length-1].message);
- L.push('',
- '## Studio script API — these are the ONLY functions and fields that exist','',API.describeText(),'',
- '## How scripts run',
- '- Scripts run in a sandboxed Worker: no DOM, no network, no storage. Files can load each other only with require("name.js").',
- '- The entry file is main.js. Frame n is evaluated at t = n / fps(), in order from frame 0. Keep results a function of t so preview and exported video match.',
- '- Use random()/seed(), not Math.random(). Rotation is in radians. Limits: 600 objects, 1 second per frame, 300 particles.',
- '','## Reply format (important)',
- 'Reply with the COMPLETE new content of every file you change, one fenced block per file. Start each block with a fence line that names the file:','```js file: main.js','(full file here)','```',
- 'Do not use any function that is not listed above. Put short explanations outside the code blocks.','',
- '## My request',c.request||'(describe what you want here)');
- return L.join('\n')}
-g.BridgeCore={parseReply,diffLines,diffStats,diffText,checkCompat,buildContext};
-if(typeof module!=='undefined')module.exports=g.BridgeCore;
-})(typeof window==='undefined'?globalThis:window);
+ const errors=[],warnings=[],c=clean(String(code)),seen=new Set();
+ const err=(line,msg)=>{const k=line+msg;if(!seen.has(k)){seen.add(k);errors.push({line,msg})}};
+ const warn=(line,msg)=>{const k=line+msg;if(!seen.has(k)){seen.add(k);warnings.push({line,msg})}};
+ let m;
+ const decl=declared(c);
+ // 1. things the sandbox does not have
+ const fb=/(^|[^\w$.])([A-Za-z_$][\w$]*)\b/g;
+ while((m=fb.exec(c))){const n=m[2];if(FORBIDDEN[n]&&!decl.has(n))err(lineAt(c,m.index+m[1].length),n+' - '+FORBIDDEN[n])}
+ const imp=/^\s*(import\s[^\n]*from|import\s*["'`]|export\s+(?:default|const|let|var|function|class)\b)/gm;
+ while((m=imp.exec(c)))err(lineAt(c,m.index),'import / export statements are not available. Use require("file.js") and exports.name = value.');
+ // 2. not repeatable
+ const nd=/\bMath\s*\.\s*random\b/g;while((m=nd.exec(c)))warn(lineAt(c,m.index),'Math.random() changes on every run, so preview and exported video would differ. Use random() instead.');
+ const dt=/\b(?:Date\s*\.\s*now|performance\s*\.\s*now|new\s+Date)\b/g;while((m=dt.exec(c)))warn(lineAt(c,m.index),'Real clock time makes the animation unrepeatable. Use t from onFrame((t) => ...) or time().');
+ // 3. members of M, scene, camera must exist
+ const mem=/(^|[^\w$.])(M|scene|camera)((?:\s*\.\s*[A-Za-z_$][\w$]*)+)/g;
+ while((m=mem.exec(c))){
+  const parts=[m[2]].concat(m[3].split('.').map(s=>s.trim()).filter(Boolean));
+  let path='';
+  for(let k=0;k<parts.length;k++){
+   const next=path?path+'.'+parts[k]:parts[k],nd=API.node(next);
+   if(nd===undefined){
+    const sug=API.suggest(next),full=next;
+    err(lineAt(c,m.index+m[1].length),full+' does not exist in Studio.'+(sug?' Did you mean '+sug+'?':'')+(API.children(path).length?' Available here: '+API.children(path).slice(0,12).join(', ')+'.':''));
+    break}
+   if(Array.isArray(nd))break;
+   path=next}}
+ // 4. functions that are called but never defined
+ const call=/(^|[^\w$.])([A-Za-z_$][\w$]*)\s*\(/g;
+ while((m=call.exec(c))){
+  const n=m[2];if(KEYWORDS.has(n)||decl.has(n)||FORBIDDEN[n]||API.BUILTIN.includes(n)||Object.prototype.hasOwnProperty.call(API.TREE,n))continue;
+  // method shorthand such as  move(x){...}  is a definition
+  let depth=0,j=m.index+m[0].length-1;for(;j<c.length;j++){if(c[j]==='(')depth++;else if(c[j]===')'){depth--;if(!depth)break}}
+  if(/^\s*\{/.test(c.slice(j+1,j+40)))continue;
+  const l=lineAt(c,m.index+m[1].length),sug=API.suggest(n);
+  err(l,n+'() is not a Studio function and is not defined in this file.'+(sug?' Did you mean '+sug+'?':''))}
+ // 5. time helpers are functions
+ ['time','frame','fps'].forEach(n=>{if(decl.has(n))return;const re=new RegExp('(^|[^\\w$.])'+n+'\\b(?!\\s*\\()','g');while((m=re.exec(c)))warn(lineAt(c,m.index+m[1].length),n+' is a function here: write '+n+'().')});
+ errors.sort((a,b)=>a.line-b.line);warnings.sort((a,b)=>a.line-b.line);
+ return{errors,warnings}}
+
+const BridgeCore={buildContext,parseReply,diffLines,diffStats,diffText,checkCompat,NAME_RE};
+g.BridgeCore=BridgeCore;
+if(typeof module!=='undefined')module.exports=BridgeCore;
+})(typeof window!=='undefined'?window:globalThis);
