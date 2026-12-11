@@ -14,7 +14,7 @@
 <body>
 <div id="app">
  <div class="bar"><button data-toggle="files">File</button><button data-toggle="outliner">Outliner</button><button data-toggle="props">Properties</button><span id="status" role="status"></span></div>
- <div class="bar" id="files" hidden><button id="imodel">Import STL/GLB/glTF/FBX </button><button id="xfbx">Export FBX</button><button id="xglb">Export GLB</button><input id="modelfile" type="file" accept=".stl,.glb,.gltf,.fbx" hidden><button id="iobj">Import OBJ</button><button id="xobj">Export OBJ</button><button id="xstl">Export STL</button><input id="objfile" type="file" accept=".obj" hidden><button id="pnew">New project</button><button id="popen">Projects</button><button id="pcode">Code</button><button id="pproc">Procedural Studio</button><button id="plook">Materials &amp; Lighting</button><button id="pphys">Physics &amp; VFX</button><button id="pbridge">AI bridge</button><button id="peq">Equations</button><button id="pvideo">Export video</button><button id="pscene">Scenes</button><button id="psave">Save version</button><button id="pver">Versions</button><button id="pexp">Backup</button><button id="pimp">Import</button><button id="passet">Assets</button><button id="pset">Settings</button><button id="pcloud">Cloud</button><input id="file" type="file" accept=".json" hidden></div>
+ <div class="bar" id="files" hidden><button id="imodel">Import STL/GLB/glTF/FBX </button><button id="xfbx">Export FBX</button><button id="xglb">Export GLB</button><input id="modelfile" type="file" accept=".stl,.glb,.gltf,.fbx" hidden><button id="iobj">Import OBJ</button><button id="xobj">Export OBJ</button><button id="xstl">Export STL</button><input id="objfile" type="file" accept=".obj" hidden><button id="pnew">New project</button><button id="popen">Projects</button><button id="pcode">Code</button><button id="pproc">Procedural Studio</button><button id="plook">Materials &amp; Lighting</button><button id="psim">Physics &amp; VFX</button><button id="pbridge">AI bridge</button><button id="peq">Equations</button><button id="pvideo">Export video</button><button id="pscene">Scenes</button><button id="psave">Save version</button><button id="pver">Versions</button><button id="pexp">Backup</button><button id="pimp">Import</button><button id="passet">Assets</button><button id="pset">Settings</button><button id="pcloud">Cloud</button><input id="file" type="file" accept=".json" hidden></div>
  <dialog id="codeDlg"><div class="cbar"><span id="ctabs"></span><button id="cnew">+ File</button><button id="cren">Rename</button><button id="cdel">Delete</button></div>
  <div class="cbar"><button id="cundo">Undo</button><button id="credo">Redo</button><button id="cfm">A−</button><button id="cfp">A+</button><input id="cfind" placeholder="Find" size="8"><input id="crepl" placeholder="Replace" size="8"><button id="cnext">Next</button><button id="crep">Replace</button><button id="crepall">All</button></div>
  <div class="ed"><pre id="cgut"></pre><pre id="chl" aria-hidden="true"></pre><textarea id="ctext" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off"></textarea></div>
@@ -73,48 +73,7 @@
   <div id="props"><div id="axes"></div></div>
  </div>
 </div>
-<dialog id="physDlg"><b>Physics &amp; VFX</b>
- <details open><summary>Quick Presets</summary>
-  <div class="cbar">
-   <button data-preset="bounce">Bouncing Ball</button>
-   <button data-preset="cloth">Cloth Flag</button>
-   <button data-preset="rope">Rope</button>
-   <button data-preset="soft">Soft Cube</button>
-   <button data-preset="fire">Fire</button>
-   <button data-preset="smoke">Smoke</button>
-   <button data-preset="explosion">Explosion</button>
-   <button data-preset="sparks">Sparks</button>
-  </div>
- </details>
- <details open><summary>Selected Object Physics</summary>
-  <label>Type <select id="phtype"><option value="none">None</option><option value="rigid">Rigid Body</option><option value="rope">Rope</option><option value="cloth">Cloth</option><option value="soft">Soft Body</option></select></label>
-  <label>Mass (0=Static) <input id="phmass" type="number" step="0.1" value="1"></label>
-  <label>Bounce <input id="phbounce" type="number" step="0.05" min="0" max="1" value="0.45"></label>
-  <label>Friction <input id="phfric" type="number" step="0.05" min="0" max="1" value="0.5"></label>
-  <label>Wind X <input id="phwindx" type="number" step="0.5" value="0"></label>
-  <label>Wind Z <input id="phwindz" type="number" step="0.5" value="0"></label>
-  <label>Pin Mode <select id="phpin"><option value="top">Top</option><option value="corners">Corners</option><option value="left">Left</option><option value="none">None</option></select></label>
- </details>
- <details><summary>VFX Emitter</summary>
-  <label>Effect <select id="phvfx"><option value="none">None</option><option value="fire">Fire</option><option value="smoke">Smoke</option><option value="explosion">Explosion</option><option value="sparks">Sparks</option></select></label>
-  <label>Size <input id="phvsize" type="number" step="0.05" value="0.6"></label>
-  <label>Speed <input id="phvspeed" type="number" step="0.2" value="2.5"></label>
-  <label>Count <input id="phvcount" type="number" step="10" value="180"></label>
- </details>
- <details><summary>World, Quality &amp; Compositing</summary>
-  <label>Gravity Y <input id="phgrav" type="number" step="0.5" value="-9.81"></label>
-  <label>Quality <select id="phqual"><option value="low">Low (Android)</option><option value="balanced" selected>Balanced</option><option value="high">High</option></select></label>
-  <label>Fog Density <input id="phfog" type="range" min="0" max="0.15" step="0.005" value="0"></label>
- </details>
- <div class="cbar">
-  <button id="phapply">Apply</button>
-  <button id="phcache">Cache All</button>
-  <button id="phbake">Bake to Keys</button>
-  <button id="phexp">Export Cache</button>
-  <button id="phclose">Close</button>
- </div>
- <div id="phmsg" role="status"></div>
-</dialog>
+<dialog id="simDlg"><b>Physics &amp; VFX</b><div id="smbody"></div><div id="smmsg" role="status"></div><div class="cbar"><button id="smclose">Close</button></div></dialog>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/TransformControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
@@ -145,9 +104,9 @@
 <script src="look.js"></script>
 <script src="procgen.js"></script>
 <script src="procstudio.js"></script>
-<script src="physics.js"></script>
 <script src="vfx.js"></script>
-<script src="physui.js"></script>
+<script src="physics.js"></script>
+<script src="simstudio.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
