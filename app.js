@@ -35,7 +35,7 @@ function make(d){
  const m=new THREE.Mesh(d.mesh?build(d.mesh):d.t==='bone'?boneGeo(d.len):TYPES[d.t][1](),new THREE.MeshStandardMaterial({color:d.c,roughness:.55}));
  m.position.fromArray(d.p);m.rotation.set(d.r[0],d.r[1],d.r[2]);m.scale.fromArray(d.s);
  if(d.o!==undefined){m.material.opacity=d.o;m.material.transparent=d.o<1}if(d.ro!==undefined)m.material.roughness=d.ro;
- m.userData={script:d.script,proc:d.proc,mesh:d.mesh,t:d.t,n:d.n,keys:d.k||[],lk:d.lk||{},id:d.id||Date.now().toString(36)+Math.random().toString(36).slice(2,7),pid:d.pid||null,label:d.label||'',len:d.t==='bone'?(Number.isFinite(d.len)&&d.len>0?d.len:.3):undefined,bone:d.bone,face:d.face,skin:d.skin};if(d.t==='bone'){m.material.depthTest=false;m.material.transparent=true;m.renderOrder=5}if(d.t==='point'||d.t==='sun'||d.t==='camera'){
+ m.userData={script:d.script,proc:d.proc,mesh:d.mesh,t:d.t,n:d.n,keys:d.k||[],sk:d.sk||undefined,lk:d.lk||{},id:d.id||Date.now().toString(36)+Math.random().toString(36).slice(2,7),pid:d.pid||null,label:d.label||'',len:d.t==='bone'?(Number.isFinite(d.len)&&d.len>0?d.len:.3):undefined,bone:d.bone,face:d.face,skin:d.skin};if(d.t==='bone'){m.material.depthTest=false;m.material.transparent=true;m.renderOrder=5}if(d.t==='point'||d.t==='sun'||d.t==='camera'){
   m.material.dispose();m.material=new THREE.MeshBasicMaterial({color:d.c,wireframe:true});
   if(d.t==='camera'){m.userData.cam=new THREE.PerspectiveCamera(50,1,.1,500);m.add(m.userData.cam)}
   else{const l=d.t==='point'?new THREE.PointLight(d.c,1,30):new THREE.DirectionalLight(d.c,1);l.position.set(0,0,0);m.add(l);
@@ -44,7 +44,7 @@ function make(d){
  if(d.mesh)m.material.side=THREE.DoubleSide;
  scene.add(m);items.push(m);return m}
 const pose=m=>({p:m.position.toArray(),r:[m.rotation.x,m.rotation.y,m.rotation.z],s:m.scale.toArray(),c:'#'+m.material.color.getHexString(),o:m.material.opacity,ro:m.material.roughness,w:m.userData.light?m.userData.power:undefined});
-const data=m=>Object.assign({script:m.userData.script||undefined,mesh:m.userData.mesh,t:m.userData.t,n:m.userData.n,k:m.userData.keys,lk:m.userData.lk,id:m.userData.id,pid:m.userData.pid,label:m.userData.label,power:m.userData.power,proc:m.userData.proc,len:m.userData.len,bone:m.userData.bone,face:m.userData.face,skin:m.userData.skin},pose(m));
+const data=m=>Object.assign({script:m.userData.script||undefined,mesh:m.userData.mesh,t:m.userData.t,n:m.userData.n,k:m.userData.keys,sk:m.userData.sk||undefined,lk:m.userData.lk,id:m.userData.id,pid:m.userData.pid,label:m.userData.label,power:m.userData.power,proc:m.userData.proc,len:m.userData.len,bone:m.userData.bone,face:m.userData.face,skin:m.userData.skin},pose(m));
 const camPose=()=>({g:target.toArray(),a:theta,b:phi,d:dist});
 const snap=()=>JSON.stringify({count,dur,fps,rs,re,camKeys,markers,layers,curLayer,sel:items.indexOf(sel),list:items.map(data)});
 function save(){Foundation.changed()}
@@ -204,7 +204,7 @@ const hasKeys=m=>keysOf(m).length>0;
 const evalPose=(m,t,upTo)=>m.userData.keys.length?Anim.compose(m.userData.keys,layers,m.userData.lk,t,upTo):null;
 function apply(){
  items.forEach(m=>{const P=evalPose(m,T);if(!P)return;
-  m.position.fromArray(P.p);m.rotation.set(P.r[0],P.r[1],P.r[2]);m.scale.fromArray(P.s);m.material.color.set(P.c);
+  m.position.fromArray(P.p);m.rotation.set(P.r[0],P.r[1],P.r[2]);if(m.userData.sk&&m.userData.sk.length){const[sa,sb,sf]=sample(m.userData.sk,T);m.scale.fromArray(mix(sa.s,sb.s,sf))}else m.scale.fromArray(P.s);m.material.color.set(P.c);
   if(P.o!==undefined){m.material.opacity=P.o;m.material.transparent=P.o<1}
   if(P.ro!==undefined)m.material.roughness=P.ro;
   if(m.userData.light&&P.w!==undefined)m.userData.power=m.userData.light.intensity=P.w});
@@ -215,7 +215,9 @@ const setKey=(k,v)=>Anim.setKey(k,tk(),v,fps);
 const delKey=k=>Anim.delKey(k,T,fps);
 function ensureBase(m){if(!m.userData.keys.length)setKey(m.userData.keys,pose(m))}
 // key the object's current pose on the active layer (a layer stores what it must add or override)
+function setScaleKey(m){if(!m.userData.sk)m.userData.sk=[];const t=tk(),a=m.userData.sk,i=a.findIndex(x=>Math.abs(x.t-t)<.5/fps),v={t,s:m.scale.toArray()};if(i>=0)a[i]=v;else{a.push(v);a.sort((p,q)=>p.t-q.t)}}
 function setActiveKey(m){
+ if(!curLayer&&mode==='scale'&&m.userData.keys.length>10){setScaleKey(m);return true}
  if(!curLayer){setKey(m.userData.keys,pose(m));return true}
  const L=layerById(curLayer);if(!L)return false;
  if(L.mute||!(L.wt>0)){alert('This layer is muted or has weight 0, so a key would show nothing. Turn it on first.');return false}
