@@ -85,8 +85,6 @@ function workerMain(makeMath){
   const m=ev.data;
   try{
    if(m.type==='check'){const errs=[];m.files.forEach(f=>{try{new Function('require','exports','module',...names,"'use strict';"+f.code)}catch(e){errs.push({file:f.name,message:e.message,line:syntaxLine(f.code)})}});post({id:m.id,type:'checked',errors:errs});return}
-   if(m.type==='describe'){const tree=o=>Object.fromEntries(Object.keys(o).map(k=>[k,typeof o[k]==='function'?'fn':tree(o[k])]));
-    post({id:m.id,type:'described',globals:Object.keys(api),scene:Object.keys(api.scene),camera:Object.keys(api.camera),M:tree(M)});return}
    if(m.type==='plot'||m.type==='calc'){
     const f=new Function('M','x','"use strict";return ('+m.expr+')');
     if(m.type==='calc'){post({id:m.id,type:'calced',value:fmt(f(M,Number(m.x)||0))});return}

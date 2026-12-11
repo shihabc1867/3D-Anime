@@ -60,19 +60,6 @@ function parse(u8){
  const avc1=find(st,'stsd');r.width=dv.getUint16(avc1.start+8+8+24);r.height=dv.getUint16(avc1.start+8+8+26);
  r.mdatStart=mdat.start;r.mdatEnd=mdat.end;r.dataFits=r.chunkOffset>=mdat.start&&r.chunkOffset+r.sizes.reduce((a,b)=>a+b,0)<=mdat.end;
  return r}
-const crcT=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
-const crc32=u=>{let c=0xffffffff;for(let i=0;i<u.length;i++)c=crcT[(c^u[i])&255]^(c>>>8);return(c^0xffffffff)>>>0};
-const le32=n=>{const b=new Uint8Array(4);new DataView(b.buffer).setUint32(0,n>>>0,true);return b},le16=n=>{const b=new Uint8Array(2);new DataView(b.buffer).setUint16(0,n,true);return b};
-/* ZIP "store" writer (no compression), used when MP4 is not available */
-function zip(files){
- const local=[],central=[];let off=0;
- Object.entries(files).forEach(([name,data])=>{
-  const nm=enc.encode(name),crc=crc32(data);
-  const lh=cat([le32(0x04034b50),le16(20),le16(0x800),le16(0),le16(0),le16(0x21),le32(crc),le32(data.length),le32(data.length),le16(nm.length),le16(0),nm,data]);
-  central.push(cat([le32(0x02014b50),le16(20),le16(20),le16(0x800),le16(0),le16(0),le16(0x21),le32(crc),le32(data.length),le32(data.length),le16(nm.length),le16(0),le16(0),le16(0),le16(0),le32(0),le32(off),nm]));
-  local.push(lh);off+=lh.length});
- const cd=cat(central),n=central.length;
- return cat([...local,cd,le32(0x06054b50),le16(0),le16(0),le16(n),le16(n),le32(cd.length),le32(off),le16(0)])}
-g.Mp4={mux,parse,zip};
+g.Mp4={mux,parse};
 if(typeof module!=='undefined')module.exports=g.Mp4;
 })(typeof window==='undefined'?globalThis:window);
