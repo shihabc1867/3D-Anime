@@ -140,29 +140,6 @@ function retarget(src,dst,opt){
    setLocal(it,i===0?Rig.vAdd(b.pos,res.root):b.pos,loc[i]);host.keyPose(it,t)})});
  host.setTime(old);host.commit();return{keys:fl.length,mapped:map.length}}
 
-
-/* ---------- clips: sample a rig's animation, or apply a clip (Studio clip / BVH) to a rig ---------- */
-function sampleClip(r,opt){
- opt=opt||{};const step=Math.max(1,Math.min(12,opt.every|0||1)),[rs,re]=host.range();
- if(!(re>rs))throw new Error('The playback range is empty.');if(!hasAnyKeys(r.items))throw new Error('This rig has no keyframes to export.');
- const fl=frameList(rs,re,step);checkFrames(fl.length);const old=host.time(),frames=[];
- fl.forEach(({t})=>{host.setTime(t);
-  const locals=r.built.bones.map((b,i)=>r.items[i]?Rig.qNorm(eulerQ(r.items[i])):b.q);
-  frames.push({t:t-rs,deltas:Rig.deltasFrom(r.built,locals),root:r.items[0]?Rig.vSub(r.items[0].position.toArray(),r.built.bones[0].pos):[0,0,0]})});
- host.setTime(old);return{fps:host.fps(),frames}}
-function applyClip(r,clip,opt){
- opt=opt||{};const names=new Set();clip.frames.forEach(f=>Object.keys(f.deltas).forEach(n=>names.add(n)));
- const map=Rig.mapBones([...names],r.built.bones.map(b=>b.name));
- if(map.length<3)throw new Error('Too few bones match this rig ('+map.length+'). The clip needs bones named like hips, spine, thigh.L …');
- if(clip.frames.length>MAX_FRAMES)throw new Error('The clip has too many frames (limit '+MAX_FRAMES+').');
- const hipScale=clip.hip>0?r.built.bones[0].head[1]/clip.hip:1,t0=opt.start===undefined?host.time():opt.start,fps=host.fps();
- if(hasAnyKeys(r.items)&&!host.ask('This rig already has keyframes. Replace them?'))return{cancelled:true};
- host.remember();clearBoneKeys(r.items);
- clip.frames.forEach(f=>{
-  const res=Rig.retarget(f.deltas,f.root,1,hipScale,map),loc=Rig.poseLocals(r.built,res.deltas),t=Math.round((t0+f.t)*fps)/fps;
-  r.built.bones.forEach((b,i)=>{const it=r.items[i];if(!it)return;setLocal(it,i===0?Rig.vAdd(b.pos,res.root):b.pos,loc[i]);host.keyPose(it,t)})});
- host.extend(t0+clip.frames[clip.frames.length-1].t);host.setTime(host.time());host.commit();return{keys:clip.frames.length,mapped:map.length}}
-
 /* ---------- skinning ---------- */
 function underBone(m){for(let x=m.userData.pid?host.byId(m.userData.pid):null,i=0;x&&i<1000;x=x.userData.pid?host.byId(x.userData.pid):null,i++)if(isBone(x))return true;return false}
 function prepare(m){ // compute runtime data (rest copy + weights) from the spec and the CURRENT (rest) geometry
@@ -351,7 +328,7 @@ function init(h){
  host=h;
  const b=document.querySelector('#pchar');if(b)b.onclick=()=>{try{open()}catch(e){report(e)}}}
 
-const Character={sampleClip,applyClip,init,open,refreshLists,rigs,rigOf,addRig,removeRig,resetPose,bakeMotion,solveIK,chainFor,bakeIK,retarget,bind,unbind,update,afterLoad,skinned,dropBrokenSkins,
+const Character={init,open,refreshLists,rigs,rigOf,addRig,removeRig,resetPose,bakeMotion,solveIK,chainFor,bakeIK,retarget,bind,unbind,update,afterLoad,skinned,dropBrokenSkins,
  addFace,setFace,keyFace,blinkHere,lipSyncSamples,faceHead,facePartsOf,worldOf,applyBoneVisibility,state,isBone,
  setHost:h=>{host=h},limits:{MAX_VERTS,MAX_BONES,MAX_FRAMES,MAX_AUDIO_S}};
 g.Character=Character;if(typeof module!=='undefined')module.exports=Character;

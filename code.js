@@ -96,7 +96,7 @@ function spawn(){
  worker.onerror=e=>{e.preventDefault();kill('The script engine stopped: '+(e.message||'unknown error'))}}
 function kill(reason){
  if(worker){worker.terminate();worker=null}
- pending.forEach(p=>{clearTimeout(p.t);const e=new Error(reason||'Stopped');if(!reason||reason==='Stopped')e.stopped=true;p.rej(e)});pending.clear()}
+ pending.forEach(p=>{clearTimeout(p.t);p.rej(new Error(reason||'Stopped'))});pending.clear()}
 function call(msg,limit){
  spawn();
  return new Promise((res,rej)=>{const id=++callId;
@@ -137,7 +137,6 @@ function endRun(result,message){
  if(!run.rec)return;run.rec.result=result;run.rec.message=message||'';run.rec.frames=frameNo;run.rec=null;
  data.runs=(data.runs||[]).slice(-29);persist()}
 function fail(e,line){
- if(e&&e.stopped)return; // a run that was replaced or stopped on purpose is not an error
  const msg=(e.message||String(e))+(line?' (line '+line+')':'');
  if(line){errLines={};errLines[line]=e.message;paint()}
  status(msg+'  —  '+explain(e.message||''),true);endRun('error',msg)}

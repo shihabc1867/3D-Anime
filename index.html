@@ -14,12 +14,12 @@
 <body>
 <div id="app">
  <div class="bar"><button data-toggle="files">File</button><button data-toggle="outliner">Outliner</button><button data-toggle="props">Properties</button><span id="status" role="status"></span></div>
- <div class="bar" id="files" hidden><button id="imodel">Import STL/GLB/glTF/FBX </button><button id="xfbx">Export FBX</button><button id="xglb">Export GLB</button><input id="modelfile" type="file" accept=".stl,.glb,.gltf,.fbx" hidden><button id="iobj">Import OBJ</button><button id="xobj">Export OBJ</button><button id="xstl">Export STL</button><input id="objfile" type="file" accept=".obj" hidden><button id="pnew">New project</button><button id="popen">Projects</button><button id="pcode">Code</button><button id="pproc">Procedural Studio</button><button id="plook">Materials &amp; Lighting</button><button id="psim">Physics &amp; VFX</button><button id="pbridge">AI bridge</button><button id="peq">Equations</button><button id="pvideo">Export video</button><button id="pscene">Scenes</button><button id="psave">Save version</button><button id="pver">Versions</button><button id="pexp">Backup</button><button id="pimp">Import</button><button id="passet">Assets</button><button id="pset">Settings</button><button id="pcloud">Cloud</button><input id="file" type="file" accept=".json" hidden></div>
+ <div class="bar" id="files" hidden><button id="imodel">Import STL/GLB/glTF/FBX </button><button id="xfbx">Export FBX</button><button id="xglb">Export GLB</button><input id="modelfile" type="file" accept=".stl,.glb,.gltf,.fbx" hidden><button id="iobj">Import OBJ</button><button id="xobj">Export OBJ</button><button id="xstl">Export STL</button><input id="objfile" type="file" accept=".obj" hidden><button id="pnew">New project</button><button id="popen">Projects</button><button id="pcode">Code</button><button id="peq">Equations</button><button id="pvideo">Export video</button><button id="pchar">Character</button><button id="pscene">Scenes</button><button id="psave">Save version</button><button id="pver">Versions</button><button id="pexp">Backup</button><button id="pimp">Import</button><button id="passet">Assets</button><button id="pset">Settings</button><button id="pcloud">Cloud</button><input id="file" type="file" accept=".json" hidden></div>
  <dialog id="codeDlg"><div class="cbar"><span id="ctabs"></span><button id="cnew">+ File</button><button id="cren">Rename</button><button id="cdel">Delete</button></div>
  <div class="cbar"><button id="cundo">Undo</button><button id="credo">Redo</button><button id="cfm">A−</button><button id="cfp">A+</button><input id="cfind" placeholder="Find" size="8"><input id="crepl" placeholder="Replace" size="8"><button id="cnext">Next</button><button id="crep">Replace</button><button id="crepall">All</button></div>
  <div class="ed"><pre id="cgut"></pre><pre id="chl" aria-hidden="true"></pre><textarea id="ctext" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off"></textarea></div>
  <div id="csym" class="cbar"></div><div id="cac"></div>
- <div class="cbar"><button id="crun">Run</button><button id="cpause">Pause</button><button id="cstep">Step frame</button><button id="cstop">Stop</button><button id="cbake">Bake to keys</button><button id="csave">Save</button><select id="csnip"><option value="">Examples…</option></select><button id="chist">History</button><button id="cexec">Runs</button><button id="cclose">Close</button></div>
+ <div class="cbar"><button id="crun">Run</button><button id="cpause">Pause</button><button id="cstep">Step frame</button><button id="cstop">Stop</button><button id="cbake">Bake to keys</button><button id="csave">Save</button><select id="csnip"><option value="">Examples…</option></select><button id="chist">History</button><button id="cexec">Runs</button><button id="cbridge">AI bridge</button><button id="cclose">Close</button></div>
  <div id="cparams"></div><div id="cstatus" role="status"></div><div class="two"><pre id="clog" aria-label="Log"></pre><pre id="cwatch" aria-label="Watch"></pre></div>
  <div class="cbar"><input id="ceq" placeholder="f(x) = Math.sin(x)*M.vec.len([x,1])"><input id="ca" value="-3.14" size="5"><input id="cb" value="3.14" size="5"><button id="cplot">Plot</button><button id="ccalc">Calc</button></div><canvas id="cplotcv"></canvas>
 </dialog>
@@ -33,22 +33,10 @@
  <label><input type="checkbox" id="vscript"> Run the script while rendering</label>
  <div id="vinfo" class="dim"></div><progress id="vprog" value="0" max="1"></progress><div id="veta" class="dim"></div><div id="vstatus" role="status"></div>
  <div class="cbar"><button id="vstart">Start export</button><button id="vcancel" hidden>Cancel</button><button id="vdl" hidden>Download</button><button id="vclose">Close</button></div></dialog>
-<dialog id="bridgeDlg"><div class="cbar"><button data-bt="exp" class="on">Send to AI</button><button data-bt="imp">Bring back from AI</button><button id="bclose">Close</button></div>
- <section id="bexp"><label>What should the AI do?<textarea id="breq" rows="3" placeholder="For example: make the cube bounce and spin"></textarea></label>
-  <label><input type="checkbox" id="bscripts" checked> Include my scripts</label><div id="binfo" class="dim"></div>
-  <div class="cbar"><button id="bcopy">Copy</button><button id="bshare">Share</button><button id="bdown">Download .txt</button></div><div id="bmsg" class="dim" role="status"></div>
-  <textarea id="bout" rows="6" readonly aria-label="Project briefing"></textarea></section>
- <section id="bimp" hidden><textarea id="bin" rows="6" placeholder="Paste the AI's reply here"></textarea>
-  <div class="cbar"><button id="bpaste">Paste from clipboard</button><button id="bcheck">Check</button></div><div id="bmsg2" class="dim" role="status"></div>
-  <div id="bres"></div>
-  <div class="cbar"><button id="bfix" hidden>Copy problem report</button></div>
-  <label><input type="checkbox" id="bok"> I reviewed the changes</label>
-  <div class="cbar"><button id="bapply" disabled>Apply</button><button id="broll">Undo last import</button></div><div id="blast" class="dim"></div></section>
-</dialog>
-<dialog id="lookDlg"><div class="cbar"><b>Materials &amp; Lighting</b><button id="lkclose">Close</button></div><div id="lkbody"></div></dialog>
-<dialog id="procDlg"><div class="cbar"><b>Procedural Studio</b><button data-pt="gen">Generators</button><button data-pt="nodes">Nodes</button><button data-pt="lib">Library</button><button id="psclose">Close</button></div>
- <div id="psbody"></div><div id="psacts" class="cbar"><button id="psadd">Add to scene</button><button id="psrep" hidden>Replace selected</button></div>
- <div id="psinfo" class="dim"></div><div id="psmsg" class="dim" role="status"></div><input id="psfile" type="file" accept=".json" hidden></dialog>
+<dialog id="bridgeDlg"><div id="bridgebody"></div><div class="cbar"><button id="bundo" disabled>Undo last import</button><button id="bclose">Close</button></div></dialog>
+ <dialog id="ldlg"><div id="lrows"></div><div class="row"><button id="ladd0">+ Override layer</button><button id="ladd1">+ Additive layer</button><button id="lclose">Close</button></div></dialog>
+<dialog id="charDlg"></dialog>
+<dialog id="mdlg"><div id="mrows"></div><div class="row"><button id="mclose">Close</button></div></dialog>
 <dialog id="panel"><div id="list"></div><button id="pclose">Close</button></dialog>
  <div class="bar" aria-label="View"><button data-view="front">Front</button><button data-view="side">Side</button><button data-view="top">Top</button><button id="proj">Perspective</button><button id="edit">Edit mesh</button><button id="focus">Focus</button><button id="look">Look through</button><button id="power">Light power</button></div>
  <div class="bar" id="editbar" hidden><button data-part="vertex">Vertex</button><button data-part="edge">Edge</button><button data-part="face">Face</button><button data-part="out">Sculpt +</button><button data-part="in">Sculpt −</button><button data-part="smooth">Smooth brush</button><button data-part="flat">Flatten brush</button><button data-part="pinch">Pinch</button><button id="sym">Symmetry X</button><button id="extrude">Extrude</button><button id="inset">Inset</button><button id="delface">Delete face</button><button id="subdivide">Subdivide</button><button id="bevel">Bevel face</button><button data-cut="0">Cut X</button><button data-cut="1">Cut Y</button><button data-cut="2">Cut Z</button><button id="loop">Loop cut</button><button id="ebevel">Round bevel</button><button id="chamfer">Chamfer</button><button id="remesh">Remesh</button><button id="simplify">Simplify</button><button id="fill">Fill holes</button><button id="flip">Flip normals</button><button id="flatten">Flatten face</button><button id="merge">Merge</button><button id="mirror">Mirror X</button><button id="smooth">Smooth</button><button id="clean">Clean up</button><button data-move="0,-1">X−</button><button data-move="0,1">X+</button><button data-move="1,-1">Y−</button><button data-move="1,1">Y+</button><button data-move="2,-1">Z−</button><button data-move="2,1">Z+</button></div>
@@ -58,11 +46,11 @@
   <div id="dope" class="dopeSheet" hidden></div><canvas id="graph" hidden></canvas>
   <div id="tl"><div id="track" aria-label="Timeline"><div id="range"></div><div id="head"></div></div></div>
   <div class="bar">
-   <button id="opendope">Dope sheet</button><button id="opengraph">Graph</button><button id="custom">Custom curve</button><button id="opacity">Opacity</button><button id="rough">Roughness</button><button id="motion">Motion</button><button id="seq">Play all scenes</button><button id="kcopy">Copy key</button><button id="kpaste" disabled>Paste key</button><button id="kmove">Move key</button><button id="kshift">Shift keys</button><button id="kvalue">Edit key values</button><button id="gch">Graph: position</button><label>Speed <select id="speed"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option><option>4</option></select></label><button id="reverse">Reverse</button><button id="pingpong">Ping-pong</button><button id="curve">Curve: smooth</button><button id="play">▶ Play</button><span id="time"></span>
+   <button id="layers">Layers: Base</button><button id="madd">+ Marker</button><button id="mdel">Delete marker</button><button id="mprev">◀ Marker</button><button id="mnext">Marker ▶</button><button id="mlist">Markers</button><button id="mrange">Range ← markers</button><button id="opendope">Dope sheet</button><button id="opengraph">Graph</button><button id="custom">Custom curve</button><button id="opacity">Opacity</button><button id="rough">Roughness</button><button id="motion">Motion</button><button id="seq">Play all scenes</button><button id="kcopy">Copy key</button><button id="kpaste" disabled>Paste key</button><button id="kmove">Move key</button><button id="kshift">Shift keys</button><button id="kvalue">Edit key values</button><button id="gch">Graph: position</button><label>Speed <select id="speed"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option><option>4</option></select></label><button id="reverse">Reverse</button><button id="pingpong">Ping-pong</button><button id="curve">Curve: smooth</button><button id="play">▶ Play</button><span id="time"></span>
    <button id="key">◆ Keyframe</button><button id="unkey">Delete key</button>
    <button id="ckey">🎥 Camera key</button><button id="cunkey">Delete camera key</button>
    <button id="camfollow" class="on">Follow camera</button>
-   <button id="auto" class="on">Auto key</button><button id="loop" class="on">Loop</button>
+   <button id="auto" class="on">Auto key</button><button id="ploop" class="on">Loop</button>
    <label>FPS <select id="fps"><option>12</option><option selected>24</option><option>30</option><option>60</option></select></label><label>Range <input id="rs" type="number" min="0" step="0.1" value="0"> – <input id="re" type="number" min="0.1" step="0.1" value="5"> s</label><label>Length <input id="dur" type="number" min="1" max="120" step="1" inputmode="numeric"> s</label>
   </div>
   <div class="bar">
@@ -73,40 +61,29 @@
   <div id="props"><div id="axes"></div></div>
  </div>
 </div>
-<dialog id="simDlg"><b>Physics &amp; VFX</b><div id="smbody"></div><div id="smmsg" role="status"></div><div class="cbar"><button id="smclose">Close</button></div></dialog>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/TransformControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/fflate.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/FBXLoader.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/MaskPass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script src="anim.js"></script>
 <script src="mesh.js"></script>
 <script src="csg.js"></script>
 <script src="mathlib.js"></script>
-<script src="matlib.js"></script>
-<script src="equations.js"></script>
-<script src="mp4mux.js"></script>
 <script src="apimanifest.js"></script>
 <script src="bridgecore.js"></script>
+<script src="equations.js"></script>
+<script src="mp4mux.js"></script>
 <script src="sandbox.js"></script>
 <script src="code.js"></script>
-<script src="videoexport.js"></script>
 <script src="bridge.js"></script>
+<script src="videoexport.js"></script>
 <script src="foundation.js"></script>
 <script src="extras.js"></script>
-<script src="look.js"></script>
-<script src="procgen.js"></script>
-<script src="procstudio.js"></script>
-<script src="vfx.js"></script>
-<script src="physics.js"></script>
-<script src="simstudio.js"></script>
+<script src="rig.js"></script>
+<script src="face.js"></script>
+<script src="character.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

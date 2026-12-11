@@ -13,10 +13,15 @@ const note=m=>{$('#status').textContent=m};
 const fail=e=>{console.error(e);note('⚠ Error: '+((e&&e.message)||e)+' — back up now')};
 const nums=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(Number.isFinite);
 const poseOk=p=>p&&nums(p.p,3)&&nums(p.r,3)&&nums(p.s,3)&&typeof p.c==='string';
+const skinOk=k=>Array.isArray(k.b)&&k.b.length<=64&&k.b.every(x=>typeof x==='string')&&Array.isArray(k.i)&&k.i.length===k.b.length&&k.i.every(a=>Array.isArray(a)&&a.length===16&&a.every(Number.isFinite))&&Array.isArray(k.m)&&k.m.length===16&&k.m.every(Number.isFinite);
 function check(s){
  const o=JSON.parse(s);
  if(!o||!Array.isArray(o.list)||!o.list.every(m=>poseOk(m)&&api.types.includes(m.t)&&(!m.mesh||Array.isArray(m.mesh.v)&&m.mesh.v.length%3===0&&m.mesh.v.every(Number.isFinite)&&Array.isArray(m.mesh.f)&&m.mesh.f.every(i=>Number.isInteger(i)&&i>=0&&i<m.mesh.v.length/3))&&(m.k||[]).every(k=>poseOk(k)&&Number.isFinite(k.t)))
-  ||!(o.camKeys||[]).every(k=>nums(k.g,3)&&[k.t,k.a,k.b,k.d].every(Number.isFinite)))throw new Error('Invalid project data');
+  ||!(o.camKeys||[]).every(k=>nums(k.g,3)&&[k.t,k.a,k.b,k.d].every(Number.isFinite))
+  ||!(o.markers||[]).every(m=>m&&Number.isFinite(m.t)&&typeof m.name==='string')
+  ||!(o.layers||[]).every(l=>l&&typeof l.id==='string'&&typeof l.name==='string'&&Number.isFinite(l.wt)&&['override','add'].includes(l.mode))
+  ||!o.list.every(m=>(m.len===undefined||Number.isFinite(m.len))&&(!m.skin||skinOk(m.skin))&&(!m.bone||typeof m.bone.g==='string'&&typeof m.bone.tpl==='string'&&typeof m.bone.name==='string')&&(!m.face||m.face&&typeof m.face.part==='string'))
+  ||!o.list.every(m=>Object.values(m.lk||{}).every(a=>Array.isArray(a)&&a.every(k=>poseOk(k)&&Number.isFinite(k.t)))))throw new Error('Invalid project data');
  return s}
 const empty=()=>JSON.stringify({count:0,dur:5,camKeys:[],sel:-1,list:[]});
 const addVersion=(pid,data)=>put('versions',{id:uid(),pid,sid:sid(),data,at:Date.now()});
@@ -36,8 +41,8 @@ async function scenes(){
   ['Rename',async()=>{const n=prompt('New name',c.name);if(!n)return;c.name=n;await put('projects',cur);await scenes()}],
   ['Delete',async()=>{if(i===cur.active)return alert('The open scene cannot be deleted.');if(!confirm('Permanently delete scene "'+c.name+'"?'))return;cur.scenes.splice(i,1);if(i<cur.active)cur.active--;await put('projects',cur);await scenes()}]]))}
 async function pack(){
- const data=locked?cur.data:api.snap(),list=scenesOf(cur).map((c,i)=>i===cur.active?{...c,data}:c),code=(await get('meta','code:'+cur.id)||{}).value,simcache=(await get('meta','simcache:'+cur.id)||{}).value;
- return JSON.stringify({format:'studio3d',v:1,name:cur.name,data,scenes:list,active:cur.active,code,simcache})}
+ const data=locked?cur.data:api.snap(),list=scenesOf(cur).map((c,i)=>i===cur.active?{...c,data}:c),code=(await get('meta','code:'+cur.id)||{}).value;
+ return JSON.stringify({format:'studio3d',v:1,name:cur.name,data,scenes:list,active:cur.active,code})}
 async function trim(pid){const v=(await all('versions')).filter(x=>x.pid===pid&&(x.sid||'main')===sid()).sort((a,b)=>b.at-a.at);for(const x of v.slice(config.keep))await del('versions',x.id)}
 function flush(){
  clearTimeout(timer);timer=null;
@@ -70,7 +75,7 @@ async function projects(){
   ['Delete',async()=>{
    if(p.id===cur.id)return alert('The open project cannot be deleted.');
    if(!confirm('"'+p.name+'" and all its versions will be permanently deleted. Continue?'))return;
-   await del('projects',p.id);await del('meta','code:'+p.id);await del('meta','simcache:'+p.id);for(const v of await all('versions'))if(v.pid===p.id)await del('versions',v.id);await projects()}]]))}
+   await del('projects',p.id);await del('meta','code:'+p.id);for(const v of await all('versions'))if(v.pid===p.id)await del('versions',v.id);await projects()}]]))}
 async function versions(){
  await flush();const l=(await all('versions')).filter(v=>v.pid===cur.id&&(v.sid||'main')===sid()).sort((a,b)=>b.at-a.at);open();
  if(!l.length)row('No versions',[]);
@@ -89,10 +94,7 @@ async function restore(file){
  await flush();await create(String(o.name||'Import')+' (imported)',o.data,extra);
  const c=o.code;
  if(c&&Array.isArray(c.files)&&c.files.length<=50&&c.files.every(f=>f&&typeof f.name==='string'&&/^[\w-]{1,30}\.js$/.test(f.name)&&typeof f.code==='string'&&f.code.length<500000))
-  await put('meta',{id:'code:'+cur.id,value:{v:2,files:c.files.map(f=>({name:f.name,code:f.code})),hist:{},runs:[]}})
- const sc=o.simcache;
- if(sc&&typeof sc==='object'&&JSON.stringify(sc).length<20000000)
-  await put('meta',{id:'simcache:'+cur.id,value:sc})}
+  await put('meta',{id:'code:'+cur.id,value:{v:2,files:c.files.map(f=>({name:f.name,code:f.code})),hist:{},runs:[]}})}
 async function init(a){
  api=a;
  try{
@@ -118,12 +120,12 @@ async function init(a){
  }catch(e){fail(e)}}
 addEventListener('error',e=>{if($('#status'))fail(e.message)});
 addEventListener('unhandledrejection',e=>fail(e.reason));
-window.Foundation={init,changed,config,projectName:()=>cur.name,
+window.Foundation={init,changed,config,
  sceneCount:async()=>{await flush();return scenesOf(cur).length},
  openScene:async i=>{await flush();if(i!==cur.active)await useScene(i)},
  get api(){return api},
  metaGet:async k=>((await get('meta',k))||{}).value,
  metaPut:(k,value)=>put('meta',{id:k,value}),
- pack,projectId:()=>cur.id,
+ pack,projectId:()=>cur.id,projectName:()=>(cur&&cur.name)||'Project',
  restore:text=>restore({text:async()=>text})};
 })();
