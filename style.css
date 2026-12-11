@@ -66,3 +66,6 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--line);bord
 #lookDlg details{border:1px solid var(--line);border-radius:6px;margin:6px 0;padding:4px 8px}#lookDlg summary{cursor:pointer;font-weight:600}
 .lk{display:flex;gap:6px;align-items:center;margin:4px 0}.lk input[type=range]{flex:1}.lk select{flex:1;min-width:0}.lk output{min-width:38px;text-align:right}
 .gnode{border:1px solid var(--line);border-radius:6px;padding:4px;margin:4px 0}.ghead{display:flex;justify-content:space-between;align-items:center}
+
+#procDlg{width:min(96vw,600px);max-height:92dvh;overflow:auto;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px}
+#procDlg .bad,#psmsg.bad{color:#ff7b7b}#procDlg input[type=number]{width:80px}#procDlg .row input[placeholder]{flex:1}

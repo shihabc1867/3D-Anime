@@ -36,7 +36,7 @@ function make(d){
  const m=new THREE.Mesh(d.mesh?build(d.mesh):TYPES[d.t][1](),new THREE.MeshStandardMaterial({color:d.c,roughness:.55}));
  m.position.fromArray(d.p);m.rotation.set(d.r[0],d.r[1],d.r[2]);m.scale.fromArray(d.s);
  if(d.o!==undefined){m.material.opacity=d.o;m.material.transparent=d.o<1}if(d.ro!==undefined)m.material.roughness=d.ro;
- m.userData={script:d.script,proc:d.proc,mesh:d.mesh,t:d.t,n:d.n,keys:d.k||[],id:d.id||Date.now().toString(36)+Math.random().toString(36).slice(2,7),pid:d.pid||null,label:d.label||''};if(d.t==='camera'||LIGHTS.includes(d.t)){
+ m.userData={gen:d.gen&&typeof d.gen.gid==='string'&&d.gen.spec&&JSON.stringify(d.gen).length<40000?d.gen:undefined,script:d.script,proc:d.proc,mesh:d.mesh,t:d.t,n:d.n,keys:d.k||[],id:d.id||Date.now().toString(36)+Math.random().toString(36).slice(2,7),pid:d.pid||null,label:d.label||''};if(d.t==='camera'||LIGHTS.includes(d.t)){
   m.material.dispose();m.material=new THREE.MeshBasicMaterial({color:d.c,wireframe:true});
   if(d.t==='camera'){m.userData.cam=new THREE.PerspectiveCamera(50,1,.1,500);m.add(m.userData.cam)}
   else{const L={point:()=>new THREE.PointLight(d.c,1,30),sun:()=>new THREE.DirectionalLight(d.c,1),spot:()=>new THREE.SpotLight(d.c,1,40,.6,.3),hemi:()=>new THREE.HemisphereLight(d.c,'#30261c',1),ambient:()=>new THREE.AmbientLight(d.c,.5)},l=L[d.t]();l.position.set(0,0,0);m.add(l);
@@ -46,7 +46,7 @@ function make(d){
  if(d.mesh)m.material.side=THREE.DoubleSide;
  scene.add(m);items.push(m);if(window.Look){Look.applyMat(m);Look.applyLight(m)}return m}
 const pose=m=>({p:m.position.toArray(),r:[m.rotation.x,m.rotation.y,m.rotation.z],s:m.scale.toArray(),c:'#'+m.material.color.getHexString(),o:m.material.opacity,ro:m.material.roughness,w:m.userData.light?m.userData.power:undefined});
-const data=m=>Object.assign({mesh:m.userData.mesh,t:m.userData.t,n:m.userData.n,k:m.userData.keys,id:m.userData.id,pid:m.userData.pid,label:m.userData.label,power:m.userData.power,proc:m.userData.proc,script:m.userData.script||undefined,mat:m.userData.mat,lp:m.userData.lp},pose(m));
+const data=m=>Object.assign({mesh:m.userData.mesh,t:m.userData.t,n:m.userData.n,k:m.userData.keys,id:m.userData.id,pid:m.userData.pid,label:m.userData.label,power:m.userData.power,proc:m.userData.proc,script:m.userData.script||undefined,mat:m.userData.mat,lp:m.userData.lp,gen:m.userData.gen},pose(m));
 const camPose=()=>({g:target.toArray(),a:theta,b:phi,d:dist});
 const snap=()=>JSON.stringify({count,dur,fps,rs,re,camKeys,env:window.Look?Look.getEnv():undefined,sel:items.indexOf(sel),list:items.map(data)});
 function save(){Foundation.changed()}
@@ -63,7 +63,9 @@ const depth=m=>{let d=0;while((m=byId(m.userData.pid))&&d<items.length)d++;retur
 function link(m){const p=byId(m.userData.pid);if(p&&!under(p,m))p.add(m);else m.userData.pid=null}
 const locked=list=>{const k=list.some(m=>m.userData.keys.length);if(k)alert('Delete the child object\'s keyframes first. Changing its parent would break its animation.');return k};
 
-function build(d){const g=new THREE.BufferGeometry(),pos=MeshTools.flat(d);g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(Mat.projectUV(pos),2));g.computeVertexNormals();return g}
+function build(d){
+ if(d.s){const i=new THREE.BufferGeometry();i.setAttribute('position',new THREE.Float32BufferAttribute(d.v,3));i.setIndex(d.f);i.computeVertexNormals();const g=i.toNonIndexed(),pos=g.attributes.position.array;i.dispose();g.setAttribute('uv',new THREE.Float32BufferAttribute(Mat.projectUV(pos),2));return g}
+ const g=new THREE.BufferGeometry(),pos=MeshTools.flat(d);g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(Mat.projectUV(pos),2));g.computeVertexNormals();return g}
 function drawParts(){
  const pts=a=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(a,3));return g};
  ed.dots.geometry.dispose();ed.dots.geometry=pts(ed.ids.flatMap(i=>MeshTools.point(ed.data,i)));
@@ -502,6 +504,13 @@ window.StudioAPI={
   if(Number.isFinite(c.theta))theta=c.theta;if(Number.isFinite(c.phi))phi=Math.max(.05,Math.min(3.09,c.phi));if(Number.isFinite(c.dist))dist=Math.max(1,Math.min(80,c.dist));cam()},
  keyFrame(names,t){const l=byLabel(),old=T;T=t;names.forEach(n=>{if(l[n])setKey(l[n].userData.keys,pose(l[n]))});T=old;drawTrack()},
  summary(){const l=byLabel();return{fps,range:[rs,re],dur,camera:{theta,phi,dist,target:target.toArray()},objects:Object.entries(l).slice(0,300).map(([name,m])=>({name,type:m.userData.light?TYPES[m.userData.t][0].toLowerCase():m.userData.cam?'camera':(m.userData.mesh?'mesh':TYPES[m.userData.t][0]),position:m.position.toArray(),rotation:[m.rotation.x,m.rotation.y,m.rotation.z],scale:m.scale.toArray(),color:'#'+m.material.color.getHexString(),opacity:m.material.opacity,keys:m.userData.keys.length,script:!!m.userData.script}))}},
+ addGenerated(parts,gid,spec,label,at){remember();const made=[];
+  parts.forEach(pt=>made.push(make({t:'box',n:++count,label:label+' · '+pt.name,mesh:{v:pt.v,f:pt.f,s:pt.s},c:pt.color,o:pt.opacity,mat:{emis:pt.emis,emisI:pt.emisI},gen:{gid,spec},p:(at||[target.x,0,target.z]).slice(),r:[0,0,0],s:[1,1,1]})));
+  if(made[0])select(made[0]);outliner();save();return made.length},
+ replaceGenerated(gid,parts,spec,label){const old=items.filter(m=>m.userData.gen&&m.userData.gen.gid===gid),at=old[0]?old[0].position.toArray():null,rot=old[0]?[old[0].rotation.x,old[0].rotation.y,old[0].rotation.z]:null,scl=old[0]?old[0].scale.toArray():null;
+  remember();old.forEach(m=>{if(ed&&ed.m===m)stopEdit();m.parent&&m.parent.remove(m);m.geometry.dispose();marks.delete(m.userData.id);items.splice(items.indexOf(m),1)});
+  const made=[];parts.forEach(pt=>made.push(make({t:'box',n:++count,label:label+' · '+pt.name,mesh:{v:pt.v,f:pt.f,s:pt.s},c:pt.color,o:pt.opacity,mat:{emis:pt.emis,emisI:pt.emisI},gen:{gid,spec},p:at||[target.x,0,target.z],r:rot||[0,0,0],s:scl||[1,1,1]})));
+  select(made[0]||null);outliner();save();return made.length},
  clearKeys(n){const m=byLabel()[n];if(m)m.userData.keys.length=0},
  clearScript(){const gone=items.filter(m=>m.userData.script);if(!gone.length)return;
   gone.forEach(m=>{if(ed&&ed.m===m)stopEdit();m.parent&&m.parent.remove(m);m.geometry.dispose();marks.delete(m.userData.id);items.splice(items.indexOf(m),1)});
