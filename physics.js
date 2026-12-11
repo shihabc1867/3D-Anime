@@ -1,446 +1,214 @@
+/* Physics core: rigid bodies, rope, cloth, soft body, particle fluid (PBF), shatter, bake. Pure and deterministic
+   (fixed time steps, no Math.random). Low-quality preview tools scaled for a phone, not a production solver. */
 (function(g){
 'use strict';
-
-function makeRng(seed){
- let s=(seed>>>0)||123456789;
- return function(){
-  s=(s+0x6D2B79F5)>>>0;
-  let t=Math.imul(s^(s>>>15),1|s);
-  t=(t+Math.imul(t^(t>>>7),61|t))^t;
-  return((t^(t>>>14))>>>0)/4294967296;
- };
-}
-
-const QUALITY_CAPS={
- low:{substeps:2,maxCloth:12,maxRope:16,maxSoft:2,maxBodies:40},
- balanced:{substeps:4,maxCloth:18,maxRope:24,maxSoft:3,maxBodies:80},
- high:{substeps:6,maxCloth:24,maxRope:32,maxSoft:4,maxBodies:150}
-};
-
-function clamp(v,a,b){return v<a?a:v>b?b:v}
-
-function createDeformable(cfg,quality){
- const cap=QUALITY_CAPS[quality]||QUALITY_CAPS.balanced;
- const pts=[],prev=[],invM=[],cons=[];
- if(cfg.type==='rope'){
-  const n=clamp((cfg.segments|0)||12,3,cap.maxRope);
-  const len=Number.isFinite(cfg.length)?clamp(cfg.length,.5,20):3;
-  const step=len/(n-1);
-  for(let i=0;i<n;i++){
-   pts.push([0,2+cfg.length*0-i*step*0.15,i*step*0.85]);
-   prev.push(pts[i].slice());
-   const pin=(i===0&&cfg.pinStart!==false)||(i===n-1&&!!cfg.pinEnd);
-   invM.push(pin?0:1);
-   if(i>0)cons.push([i-1,i,Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1],pts[i][2]-pts[i-1][2])]);
-  }
-  return{kind:'rope',n,pts,prev,invM,cons};
- }
- if(cfg.type==='cloth'){
-  const cols=clamp((cfg.cols|0)||10,3,cap.maxCloth);
-  const rows=clamp((cfg.rows|0)||10,3,cap.maxCloth);
-  const w=clamp(Number(cfg.width)||2.4,.5,12),h=clamp(Number(cfg.height)||1.8,.5,12);
-  const pinMode=cfg.pinMode||'top';
-  for(let r=0;r<rows;r++){
-   for(let c=0;c<cols;c++){
-    const x=(c/(cols-1)-.5)*w,y=2+(1-r/(rows-1))*h*0.2,z=(r/(rows-1))*h*0.8;
-    pts.push([x,y,z]);prev.push([x,y,z]);
-    let pin=false;
-    if(pinMode==='top'&&r===0)pin=true;
-    else if(pinMode==='corners'&&r===0&&(c===0||c===cols-1))pin=true;
-    else if(pinMode==='left'&&c===0)pin=true;
-    invM.push(pin?0:1);
-   }
-  }
-  const idx=(r,c)=>r*cols+c;
-  const addC=(a,b)=>{
-   const d=Math.hypot(pts[a][0]-pts[b][0],pts[a][1]-pts[b][1],pts[a][2]-pts[b][2]);
-   cons.push([a,b,d]);
-  };
-  for(let r=0;r<rows;r++){
-   for(let c=0;c<cols;c++){
-    if(c+1<cols)addC(idx(r,c),idx(r,c+1));
-    if(r+1<rows)addC(idx(r,c),idx(r+1,c));
-    if(c+1<cols&&r+1<rows){addC(idx(r,c),idx(r+1,c+1));addC(idx(r+1,c),idx(r,c+1));}
-   }
-  }
-  const faces=[];
-  for(let r=0;r<rows-1;r++){
-   for(let c=0;c<cols-1;c++){
-    const a=idx(r,c),b=idx(r,c+1),d=idx(r+1,c),e=idx(r+1,c+1);
-    faces.push(a,d,b,b,d,e);
-   }
-  }
-  return{kind:'cloth',cols,rows,pts,prev,invM,cons,faces};
- }
- // soft body lattice
- const res=clamp((cfg.res|0)||2,1,cap.maxSoft);
- const nx=res+1,sz=clamp(Number(cfg.size)||1.2,.3,6);
- const id=(x,y,z)=>(x*nx+y)*nx+z;
- for(let x=0;x<nx;x++)for(let y=0;y<nx;y++)for(let z=0;z<nx;z++){
-  const p=[(x/res-.5)*sz,(y/res-.5)*sz,(z/res-.5)*sz];
-  pts.push(p);prev.push(p.slice());invM.push(1);
- }
- const addS=(a,b)=>{
-  const d=Math.hypot(pts[a][0]-pts[b][0],pts[a][1]-pts[b][1],pts[a][2]-pts[b][2]);
-  cons.push([a,b,d]);
- };
- for(let x=0;x<nx;x++)for(let y=0;y<nx;y++)for(let z=0;z<nx;z++){
-  const a=id(x,y,z);
-  if(x+1<nx)addS(a,id(x+1,y,z));
-  if(y+1<nx)addS(a,id(x,y+1,z));
-  if(z+1<nx)addS(a,id(x,y,z+1));
-  if(x+1<nx&&y+1<nx)addS(a,id(x+1,y+1,z));
-  if(y+1<nx&&z+1<nx)addS(a,id(x,y+1,z+1));
-  if(x+1<nx&&z+1<nx)addS(a,id(x+1,y,z+1));
- }
- return{kind:'soft',nx,pts,prev,invM,cons,restCenter:[0,0,0]};
-}
-
-function stepDeformable(df,cfg,dt,gravity,rng,t){
- const damp=clamp(1-(cfg.damping!==undefined?cfg.damping:.02),0.8,0.999);
- const wind=cfg.wind||[0,0,0];
- const turb=Number(cfg.turbulence)||0;
- const n=df.pts.length;
- for(let i=0;i<n;i++){
-  if(df.invM[i]===0)continue;
-  const p=df.pts[i],pv=df.prev[i];
-  const vx=(p[0]-pv[0])*damp,vy=(p[1]-pv[1])*damp,vz=(p[2]-pv[2])*damp;
-  pv[0]=p[0];pv[1]=p[1];pv[2]=p[2];
-  const wx=wind[0]+(turb?Math.sin(t*3.1+p[1]*2+i*0.3)*turb:0)+(rng()-0.5)*turb*0.3;
-  const wz=wind[2]+(turb?Math.cos(t*2.7+p[0]*2+i*0.2)*turb:0);
-  p[0]+=vx+(gravity[0]+wx)*dt*dt;
-  p[1]+=vy+(gravity[1]+(wind[1]||0))*dt*dt;
-  p[2]+=vz+(gravity[2]+wz)*dt*dt;
- }
- const stiff=clamp(cfg.stiffness!==undefined?cfg.stiffness:.85,.05,1);
- const iters=df.kind==='soft'?4:3;
- for(let k=0;k<iters;k++){
-  for(let c=0;c<df.cons.length;c++){
-   const [ia,ib,rest]=df.cons[c];
-   const wa=df.invM[ia],wb=df.invM[ib],w=wa+wb;
-   if(w===0)continue;
-   const a=df.pts[ia],b=df.pts[ib];
-   const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2];
-   const d=Math.hypot(dx,dy,dz)||1e-6;
-   const diff=((d-rest)/d)*stiff;
-   const ca=wa/w,cb=wb/w;
-   a[0]+=dx*diff*ca;a[1]+=dy*diff*ca;a[2]+=dz*diff*ca;
-   b[0]-=dx*diff*cb;b[1]-=dy*diff*cb;b[2]-=dz*diff*cb;
-  }
-  const floorY=cfg.floorY!==undefined?cfg.floorY:0.02;
-  for(let i=0;i<n;i++){
-   if(df.invM[i]===0)continue;
-   if(df.pts[i][1]<floorY){
-    df.pts[i][1]=floorY;
-    df.prev[i][0]=df.pts[i][0]-(df.pts[i][0]-df.prev[i][0])*0.7;
-    df.prev[i][2]=df.pts[i][2]-(df.pts[i][2]-df.prev[i][2])*0.7;
-   }
-  }
- }
-}
-
-function createWorld(opts){
- const o=opts||{};
- const gravity=Array.isArray(o.gravity)?o.gravity.slice(0,3):[0,-9.81,0];
- const fps=clamp(Number(o.fps)||24,10,120);
- const quality=QUALITY_CAPS[o.quality]?o.quality:'balanced';
- const seed=(o.seed>>>0)||42;
- const bodies=[];
- const deformables=new Map();
- const cache=new Map(); // frameIndex -> snapshot
- let time=0,frame=0,rng=makeRng(seed);
-
- function addBody(b){
-  const cap=(QUALITY_CAPS[quality]||QUALITY_CAPS.balanced).maxBodies;
-  if(bodies.length>=cap)return null;
-  const body={
-   id:b.id,
-   mass:Number.isFinite(b.mass)?Math.max(0,b.mass):1,
-   restitution:clamp(Number.isFinite(b.restitution)?b.restitution:.45,0,1),
-   friction:clamp(Number.isFinite(b.friction)?b.friction:.5,0,1),
-   shape:b.shape||'box',
-   radius:Number.isFinite(b.radius)?Math.max(.05,b.radius):.5,
-   half:Array.isArray(b.half)?b.half.slice(0,3):[.5,.5,.5],
-   pos:Array.isArray(b.pos)?b.pos.slice(0,3):[0,1,0],
-   rot:Array.isArray(b.rot)?b.rot.slice(0,3):[0,0,0],
-   vel:Array.isArray(b.vel)?b.vel.slice(0,3):[0,0,0],
-   angVel:Array.isArray(b.angVel)?b.angVel.slice(0,3):[0,0,0],
-   damping:clamp(Number.isFinite(b.damping)?b.damping:.01,0,.5),
-   pin:b.pin||null
-  };
-  bodies.push(body);
-  return body;
- }
-
- function step(dt){
-  const cap=QUALITY_CAPS[quality]||QUALITY_CAPS.balanced;
-  const sub=cap.substeps,sdt=dt/sub;
-  for(let s=0;s<sub;s++){
-   // integrate rigid bodies
-   for(let i=0;i<bodies.length;i++){
-    const b=bodies[i];
-    if(b.mass<=0)continue;
-    const damp=Math.max(0,1-b.damping*sdt);
-    b.vel[0]=(b.vel[0]+gravity[0]*sdt)*damp;
-    b.vel[1]=(b.vel[1]+gravity[1]*sdt)*damp;
-    b.vel[2]=(b.vel[2]+gravity[2]*sdt)*damp;
-    b.pos[0]+=b.vel[0]*sdt;
-    b.pos[1]+=b.vel[1]*sdt;
-    b.pos[2]+=b.vel[2]*sdt;
-    b.rot[0]+=b.angVel[0]*sdt;
-    b.rot[1]+=b.angVel[1]*sdt;
-    b.rot[2]+=b.angVel[2]*sdt;
-    b.angVel[0]*=damp;b.angVel[1]*=damp;b.angVel[2]*=damp;
-    if(b.pin){
-     const dx=b.pos[0]-b.pin.point[0],dy=b.pos[1]-b.pin.point[1],dz=b.pos[2]-b.pin.point[2];
-     const d=Math.hypot(dx,dy,dz)||1e-6,L=b.pin.length||2;
-     if(d>L){
-      const nx=dx/d,ny=dy/d,nz=dz/d,err=d-L;
-      b.pos[0]-=nx*err;b.pos[1]-=ny*err;b.pos[2]-=nz*err;
-      const vn=b.vel[0]*nx+b.vel[1]*ny+b.vel[2]*nz;
-      if(vn>0){b.vel[0]-=nx*vn;b.vel[1]-=ny*vn;b.vel[2]-=nz*vn;}
-     }
-    }
-    // ground plane y=0
-    const bottom=b.shape==='sphere'?b.radius:b.half[1];
-    if(b.pos[1]-bottom<0){
-     b.pos[1]=bottom;
-     if(b.vel[1]<0){
-      b.vel[1]=-b.vel[1]*b.restitution;
-      if(Math.abs(b.vel[1])<0.08)b.vel[1]=0;
-      const f=1-b.friction*0.35;
-      b.vel[0]*=f;b.vel[2]*=f;
-      b.angVel[2]-=b.vel[0]*0.15;b.angVel[0]+=b.vel[2]*0.15;
-     }
-    }
-   }
-   // pairwise rigid body collisions
-   for(let i=0;i<bodies.length;i++){
-    for(let j=i+1;j<bodies.length;j++){
-     const a=bodies[i],b=bodies[j];
-     if(a.mass<=0&&b.mass<=0)continue;
-     const invA=a.mass>0?1/a.mass:0,invB=b.mass>0?1/b.mass:0,invSum=invA+invB;
-     if(invSum===0)continue;
-     let nx=0,ny=0,nz=0,pen=0;
-     if(a.shape==='sphere'&&b.shape==='sphere'){
-      const dx=b.pos[0]-a.pos[0],dy=b.pos[1]-a.pos[1],dz=b.pos[2]-a.pos[2];
-      const d=Math.hypot(dx,dy,dz),r=a.radius+b.radius;
-      if(d<r&&d>1e-6){nx=dx/d;ny=dy/d;nz=dz/d;pen=r-d;}
-     }else{
-      const ha=a.shape==='sphere'?[a.radius,a.radius,a.radius]:a.half;
-      const hb=b.shape==='sphere'?[b.radius,b.radius,b.radius]:b.half;
-      const dx=b.pos[0]-a.pos[0],dy=b.pos[1]-a.pos[1],dz=b.pos[2]-a.pos[2];
-      const ox=(ha[0]+hb[0])-Math.abs(dx),oy=(ha[1]+hb[1])-Math.abs(dy),oz=(ha[2]+hb[2])-Math.abs(dz);
-      if(ox>0&&oy>0&&oz>0){
-       if(ox<oy&&ox<oz){nx=dx>=0?1:-1;pen=ox;}
-       else if(oy<oz){ny=dy>=0?1:-1;pen=oy;}
-       else{nz=dz>=0?1:-1;pen=oz;}
-      }
-     }
-     if(pen>0){
-      const corr=pen/invSum;
-      a.pos[0]-=nx*corr*invA;a.pos[1]-=ny*corr*invA;a.pos[2]-=nz*corr*invA;
-      b.pos[0]+=nx*corr*invB;b.pos[1]+=ny*corr*invB;b.pos[2]+=nz*corr*invB;
-      const rvx=b.vel[0]-a.vel[0],rvy=b.vel[1]-a.vel[1],rvz=b.vel[2]-a.vel[2];
-      const vn=rvx*nx+rvy*ny+rvz*nz;
-      if(vn<0){
-       const e=Math.min(a.restitution,b.restitution);
-       const jn=-(1+e)*vn/invSum;
-       a.vel[0]-=jn*invA*nx;a.vel[1]-=jn*invA*ny;a.vel[2]-=jn*invA*nz;
-       b.vel[0]+=jn*invB*nx;b.vel[1]+=jn*invB*ny;b.vel[2]+=jn*invB*nz;
-       const fr=Math.max(a.friction,b.friction);
-       const tx=rvx-vn*nx,ty=rvy-vn*ny,tz=rvz-vn*nz,tl=Math.hypot(tx,ty,tz);
-       if(tl>1e-5){
-        const jt=Math.min(fr*jn,tl/invSum);
-        const ux=tx/tl,uy=ty/tl,uz=tz/tl;
-        a.vel[0]+=jt*invA*ux;a.vel[1]+=jt*invA*uy;a.vel[2]+=jt*invA*uz;
-        b.vel[0]-=jt*invB*ux;b.vel[1]-=jt*invB*uy;b.vel[2]-=jt*invB*uz;
-       }
-      }
-     }
-    }
-   }
-   deformables.forEach(entry=>{
-    stepDeformable(entry.df,entry.cfg,sdt,gravity,rng,time);
-   });
-   time+=sdt;
-  }
-  frame++;
- }
-
- function snapshot(){
-  const bSnap=bodies.map(b=>({id:b.id,p:b.pos.slice(),r:b.rot.slice(),v:b.vel.slice(),av:b.angVel.slice()}));
-  const dSnap={};
-  deformables.forEach((e,id)=>{dSnap[id]=e.df.pts.map(p=>p.slice());});
-  return{frame,time,bodies:bSnap,deformables:dSnap};
- }
-
- return{
-  get bodies(){return bodies},
-  get deformables(){return deformables},
-  get cache(){return cache},
-  get time(){return time},
-  get frame(){return frame},
-  addBody,
-  addDeformable(id,cfg){
-   const df=createDeformable(cfg,quality);
-   deformables.set(id,{df,cfg});
-   return df;
-  },
-  step,
-  snapshot,
-  cacheFrame(f){cache.set(f,snapshot());},
-  reset(){time=0;frame=0;rng=makeRng(seed);bodies.length=0;deformables.clear();cache.clear();}
- };
-}
-
-function shapeFromItem(m){
- const ud=m.userData||{},t=ud.t||'box',s=m.scale||{x:1,y:1,z:1};
- if(t==='sphere')return{shape:'sphere',radius:.6*Math.max(s.x,s.y,s.z),half:[.6*s.x,.6*s.y,.6*s.z]};
- if(t==='plane')return{shape:'box',radius:2*Math.max(s.x,s.z),half:[2*s.x,.025*s.y,2*s.z]};
- if(t==='cylinder'||t==='cone')return{shape:'box',radius:.6*Math.max(s.x,s.y,s.z),half:[.5*s.x,.6*s.y,.5*s.z]};
- return{shape:'box',radius:.5*Math.max(s.x,s.y,s.z),half:[.5*s.x,.5*s.y,.5*s.z]};
-}
-
-let activeCfg={gravity:[0,-9.81,0],quality:'balanced',seed:42};
-let cachedFrames=new Map(); // frame -> {bodies:{id:{p,r}}, deformables:{id:pts}}
-let lastKey='';
-
-function worldKey(items,fps,cfg){
- return JSON.stringify({
-  fps,cfg,
-  items:items.filter(m=>m.userData&&m.userData.phys).map(m=>({
-   id:m.userData.id,p:m.position.toArray(),r:[m.rotation.x,m.rotation.y,m.rotation.z],
-   s:m.scale.toArray(),phys:m.userData.phys
-  }))
- });
-}
-
-function buildWorld(items,fps,cfg){
- const w=createWorld({gravity:cfg.gravity,fps,quality:cfg.quality,seed:cfg.seed});
- items.forEach(m=>{
-  const p=m.userData&&m.userData.phys;
-  if(!p||!p.type||p.type==='none')return;
-  if(p.type==='rigid'){
-   const sh=shapeFromItem(m);
-   w.addBody({
-    id:m.userData.id,
-    mass:p.mass!==undefined?p.mass:(m.userData.t==='plane'?0:1),
-    restitution:p.restitution!==undefined?p.restitution:.45,
-    friction:p.friction!==undefined?p.friction:.5,
-    shape:sh.shape,radius:sh.radius,half:sh.half,
-    pos:m.position.toArray(),
-    rot:[m.rotation.x,m.rotation.y,m.rotation.z],
-    vel:p.vel?p.vel.slice():[0,0,0],
-    pin:p.pin||null
-   });
-  }else if(p.type==='rope'||p.type==='cloth'||p.type==='soft'){
-   const df=w.addDeformable(m.userData.id,p);
-   const base=m.position.toArray();
-   for(let i=0;i<df.pts.length;i++){
-    df.pts[i][0]+=base[0];df.pts[i][1]+=base[1];df.pts[i][2]+=base[2];
-    df.prev[i][0]=df.pts[i][0];df.prev[i][1]=df.pts[i][1];df.prev[i][2]=df.pts[i][2];
-   }
-  }
- });
- return w;
-}
-
-function ensureFrame(targetFrame,items,fps){
- const key=worldKey(items,fps,activeCfg);
- if(key!==lastKey){cachedFrames.clear();lastKey=key;}
- if(cachedFrames.has(targetFrame))return cachedFrames.get(targetFrame);
- const hasPhys=items.some(m=>m.userData&&m.userData.phys&&m.userData.phys.type&&m.userData.phys.type!=='none');
- if(!hasPhys)return null;
- const maxF=clamp(targetFrame|0,0,Math.ceil(fps*60));
- const w=buildWorld(items,fps,activeCfg);
- const dt=1/fps;
- for(let f=0;f<=maxF;f++){
-  if(!cachedFrames.has(f)){
-   const snap=w.snapshot(),bMap={};
-   snap.bodies.forEach(b=>{bMap[b.id]={p:b.p,r:b.r};});
-   cachedFrames.set(f,{bodies:bMap,deformables:snap.deformables});
-  }
-  if(f<maxF)w.step(dt);
- }
- return cachedFrames.get(maxF);
-}
-
-function updateDeformableMesh(m,pts,cfg){
- if(!m.geometry)return;
- if(cfg.type==='cloth'){
-  const posAttr=m.geometry.attributes.position;
-  if(posAttr&&posAttr.count===pts.length){
-   for(let i=0;i<pts.length;i++)posAttr.setXYZ(i,pts[i][0]-m.position.x,pts[i][1]-m.position.y,pts[i][2]-m.position.z);
-   posAttr.needsUpdate=true;
-   m.geometry.computeVertexNormals();
-  }
- }else if(cfg.type==='rope'&&typeof THREE!=='undefined'){
-  const flat=[];
-  for(let i=0;i<pts.length;i++)flat.push(pts[i][0]-m.position.x,pts[i][1]-m.position.y,pts[i][2]-m.position.z);
-  const posAttr=m.geometry.attributes.position;
-  if(posAttr&&posAttr.count===pts.length){
-   for(let i=0;i<pts.length;i++)posAttr.setXYZ(i,flat[i*3],flat[i*3+1],flat[i*3+2]);
-   posAttr.needsUpdate=true;
-  }
- }else if(cfg.type==='soft'){
-  const posAttr=m.geometry.attributes.position;
-  if(posAttr){
-   let cx=0,cy=0,cz=0;
-   for(let i=0;i<pts.length;i++){cx+=pts[i][0];cy+=pts[i][1];cz+=pts[i][2];}
-   cx/=pts.length;cy/=pts.length;cz/=pts.length;
-   m.position.set(cx,cy,cz);
-  }
- }
-}
-
-function applyFrame(t,items,fps){
- const f=Math.max(0,Math.round(t*fps));
- const snap=ensureFrame(f,items,fps);
- if(!snap)return[];
- const saved=[];
- items.forEach(m=>{
-  const p=m.userData&&m.userData.phys;
-  if(!p||!p.type||p.type==='none')return;
-  saved.push([m,m.position.clone(),m.rotation.clone()]);
-  const b=snap.bodies[m.userData.id];
-  if(b){m.position.fromArray(b.p);m.rotation.set(b.r[0],b.r[1],b.r[2]);}
-  const dfPts=snap.deformables[m.userData.id];
-  if(dfPts)updateDeformableMesh(m,dfPts,p);
- });
- return saved;
-}
-
-function bakeToKeys(m,items,startT,endT,fps){
- const keys=[];
- const f0=Math.max(0,Math.round(startT*fps)),f1=Math.max(f0,Math.round(endT*fps));
- for(let f=f0;f<=f1;f++){
-  const snap=ensureFrame(f,items,fps);
-  if(!snap)continue;
-  const b=snap.bodies[m.userData.id];
-  const t=+(f/fps).toFixed(4);
-  if(b){
-   keys.push({t,p:b.p.slice(),r:b.r.slice(),s:m.scale.toArray(),c:'#'+m.material.color.getHexString(),o:m.material.opacity,ro:m.material.roughness});
-  }
- }
- return keys;
-}
-
-const api={
- makeRng,createWorld,createDeformable,QUALITY_CAPS,
- getConfig:()=>Object.assign({},activeCfg),
- setConfig:c=>{activeCfg=Object.assign({},activeCfg,c||{});cachedFrames.clear();lastKey='';},
- invalidate:()=>{cachedFrames.clear();lastKey='';},
- cacheAll:(items,dur,fps)=>{
-  const f1=Math.max(1,Math.ceil(dur*fps));
-  ensureFrame(f1,items,fps);
-  return cachedFrames.size;
- },
- exportCache:()=>JSON.stringify({cfg:activeCfg,frames:Array.from(cachedFrames.entries())}),
- applyFrame,
- bakeToKeys
-};
-
-g.Physics=api;
-if(typeof module!=='undefined')module.exports=api;
+const V={add:(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]],sub:(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],mul:(a,k)=>[a[0]*k,a[1]*k,a[2]*k],dot:(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],
+ cross:(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],len:a=>Math.hypot(a[0],a[1],a[2]),norm:a=>{const l=Math.hypot(a[0],a[1],a[2])||1;return[a[0]/l,a[1]/l,a[2]/l]}};
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+/* quaternions [x,y,z,w] */
+const qmul=(a,b)=>[a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1],a[3]*b[1]-a[0]*b[2]+a[1]*b[3]+a[2]*b[0],a[3]*b[2]+a[0]*b[1]-a[1]*b[0]+a[2]*b[3],a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2]];
+const qrot=(q,v)=>{const t=V.mul(V.cross([q[0],q[1],q[2]],v),2);return V.add(V.add(v,V.mul(t,q[3])),V.cross([q[0],q[1],q[2]],t))};
+const qinv=q=>[-q[0],-q[1],-q[2],q[3]];
+const qnorm=q=>{const l=Math.hypot(...q)||1;return q.map(x=>x/l)};
+const qeuler=e=>{const[x,y,z]=e.map(a=>a/2),cx=Math.cos(x),sx=Math.sin(x),cy=Math.cos(y),sy=Math.sin(y),cz=Math.cos(z),sz=Math.sin(z);
+ return[sx*cy*cz+cx*sy*sz,cx*sy*cz-sx*cy*sz,cx*cy*sz+sx*sy*cz,cx*cy*cz-sx*sy*sz]};
+const toEuler=q=>{const[x,y,z,w]=q,sy=clamp(2*(w*y-z*x),-1,1);return[Math.atan2(2*(w*x+y*z),1-2*(x*x+y*y)),Math.asin(sy),Math.atan2(2*(w*z+x*y),1-2*(y*y+z*z))]};
+/* ---------- rigid bodies ---------- */
+function makeBody(o){
+ const b={id:o.id,shape:o.shape==='sphere'?'sphere':'box',pos:(o.pos||[0,0,0]).slice(),q:qnorm(o.q||qeuler(o.rot||[0,0,0])),v:(o.vel||[0,0,0]).slice(),w:[0,0,0],
+  e:clamp(o.restitution===undefined?.3:o.restitution,0,1),mu:clamp(o.friction===undefined?.6:o.friction,0,2),static:!!o.static};
+ if(b.shape==='sphere')b.r=Math.max(.01,o.r||.5);else b.h=(o.half||[.5,.5,.5]).map(x=>Math.max(.01,x));
+ const m=b.static?0:Math.max(.01,o.mass||1);b.invM=m?1/m:0;
+ if(b.static)b.invI=[0,0,0];
+ else if(b.shape==='sphere'){const i=.4*m*b.r*b.r;b.invI=[1/i,1/i,1/i]}
+ else{const[x,y,z]=b.h.map(a=>2*a);b.invI=[12/(m*(y*y+z*z)),12/(m*(x*x+z*z)),12/(m*(x*x+y*y))]}
+ b.sleep=0;return b}
+const invIApply=(b,t)=>{const l=qrot(qinv(b.q),t);return qrot(b.q,[l[0]*b.invI[0],l[1]*b.invI[1],l[2]*b.invI[2]])};
+const toLocal=(b,p)=>qrot(qinv(b.q),V.sub(p,b.pos)),toWorld=(b,p)=>V.add(qrot(b.q,p),b.pos);
+function corners(b){const out=[];for(const sx of[-1,1])for(const sy of[-1,1])for(const sz of[-1,1])out.push(toWorld(b,[sx*b.h[0],sy*b.h[1],sz*b.h[2]]));return out}
+const UP=[0,1,0];
+function contactsFor(A,B,groundY,out){
+ if(A===null){ // ground vs B
+  if(B.shape==='sphere'){const d=groundY-(B.pos[1]-B.r);if(d>0)out.push({a:null,b:B,p:[B.pos[0],groundY,B.pos[2]],n:UP,d})}
+  else corners(B).forEach(c=>{if(c[1]<groundY)out.push({a:null,b:B,p:c,n:UP,d:groundY-c[1]})});return}
+ if(A.static&&B.static)return;
+ if(A.shape==='sphere'&&B.shape==='sphere'){const dv=V.sub(B.pos,A.pos),l=V.len(dv),s=A.r+B.r;if(l<s)out.push({a:A,b:B,p:V.add(A.pos,V.mul(dv,A.r/(l||1))),n:l>1e-9?V.mul(dv,1/l):UP,d:s-l});return}
+ if(A.shape==='box'&&B.shape==='sphere'){boxSphere(A,B,out);return}
+ if(A.shape==='sphere'&&B.shape==='box'){const n=out.length;boxSphere(B,A,out);for(let i=n;i<out.length;i++){const c=out[i];[c.a,c.b]=[c.b,c.a];c.n=V.mul(c.n,-1)}return}
+ boxBox(A,B,out);boxBox(B,A,out,true)}
+function boxSphere(box,s,out){
+ const l=toLocal(box,s.pos),c=[clamp(l[0],-box.h[0],box.h[0]),clamp(l[1],-box.h[1],box.h[1]),clamp(l[2],-box.h[2],box.h[2])],d=V.sub(l,c),dist=V.len(d);
+ if(dist>1e-9){if(dist<s.r)out.push({a:box,b:s,p:toWorld(box,c),n:qrot(box.q,V.mul(d,1/dist)),d:s.r-dist})}
+ else{let k=0,best=1e9;for(let i=0;i<3;i++){const pen=box.h[i]-Math.abs(l[i]);if(pen<best){best=pen;k=i}}const nl=[0,0,0];nl[k]=Math.sign(l[k])||1;
+  out.push({a:box,b:s,p:s.pos.slice(),n:qrot(box.q,nl),d:best+s.r})}}
+function boxBox(A,B,out,flip){ // corners of B inside A (a small skin lets resting faces touch exactly)
+ corners(B).forEach(c=>{const l=toLocal(A,c),pen=[0,1,2].map(i=>A.h[i]-Math.abs(l[i]));
+  if(pen.every(x=>x>-.02)){let k=-1,best=1e9;for(let i=0;i<3;i++)if(pen[i]>1e-4&&pen[i]<best){best=pen[i];k=i}
+   if(k<0)return;const nl=[0,0,0];nl[k]=Math.sign(l[k])||1;out.push({a:A,b:B,p:c,n:qrot(A.q,nl),d:best})}})}
+function solveContacts(cs,dt,iters){
+ const info=cs.map(c=>{const A=c.a,B=c.b,ra=A?V.sub(c.p,A.pos):[0,0,0],rb=V.sub(c.p,B.pos);
+  const kN=r=>0; const nA=A?A:null;
+  const eff=(n)=>{let k=B.invM+(A?A.invM:0);const ca=A?V.cross(ra,n):null,cb=V.cross(rb,n);if(A)k+=V.dot(V.cross(invIApply(A,ca),ra),n);k+=V.dot(V.cross(invIApply(B,cb),rb),n);return k};
+  const t1=Math.abs(c.n[0])<.9?V.norm(V.cross(c.n,[1,0,0])):V.norm(V.cross(c.n,[0,1,0])),t2=V.cross(c.n,t1);
+  const vel=()=>{const va=A?V.add(A.v,V.cross(A.w,ra)):[0,0,0],vb=V.add(B.v,V.cross(B.w,rb));return V.sub(vb,va)};
+  const vn0=V.dot(vel(),c.n),e=Math.min(A?A.e:1,B.e)*(1)*(vn0<-1?1:0),mu=Math.sqrt((A?A.mu:.6)*B.mu);
+  return{c,A,B,ra,rb,t1,t2,vel,kn:1/Math.max(1e-9,eff(c.n)),kt1:1/Math.max(1e-9,eff(t1)),kt2:1/Math.max(1e-9,eff(t2)),bias:Math.max(0,c.d-.005)*.2/dt,e,vn0,mu,jn:0,jt1:0,jt2:0}});
+ const apply=(I,imp)=>{const{A,B,ra,rb}=I;B.v=V.add(B.v,V.mul(imp,B.invM));B.w=V.add(B.w,invIApply(B,V.cross(rb,imp)));if(A){A.v=V.sub(A.v,V.mul(imp,A.invM));A.w=V.sub(A.w,invIApply(A,V.cross(ra,imp)))}};
+ for(let it=0;it<iters;it++)info.forEach(I=>{
+  const{c}=I;let vn=V.dot(I.vel(),c.n);
+  const target=-I.e*I.vn0+Math.min(I.bias,3);let j=I.kn*(target-vn);const old=I.jn;I.jn=Math.max(0,old+j);j=I.jn-old;apply(I,V.mul(c.n,j));
+  for(const[t,key,kk]of[[I.t1,'jt1','kt1'],[I.t2,'jt2','kt2']]){const vt=V.dot(I.vel(),t);let jt=-vt*I[kk];const o=I[key],lim=I.mu*I.jn;I[key]=clamp(o+jt,-lim,lim);apply(I,V.mul(t,I[key]-o))}})}
+/* ---------- particle systems (rope, cloth, soft, fluid) ---------- */
+function ptSystem(P,invM){return{p:P,prev:P.map(a=>a.slice()),w:invM,cons:[]}}
+function addDist(s,i,j,k=1){const a=s.p[i],b=s.p[j];s.cons.push([i,j,V.len(V.sub(a,b)),k])}
+function integratePts(s,dt,gravity,damp,force){
+ for(let i=0;i<s.p.length;i++){if(!s.w[i])continue;const p=s.p[i],q=s.prev[i];
+  let ax=gravity[0],ay=gravity[1],az=gravity[2];if(force){const f=force(i,p);ax+=f[0];ay+=f[1];az+=f[2]}
+  const nx=p[0]+(p[0]-q[0])*damp+ax*dt*dt,ny=p[1]+(p[1]-q[1])*damp+ay*dt*dt,nz=p[2]+(p[2]-q[2])*damp+az*dt*dt;q[0]=p[0];q[1]=p[1];q[2]=p[2];p[0]=nx;p[1]=ny;p[2]=nz}}
+function solveDist(s,iters){
+ for(let it=0;it<iters;it++)for(const[i,j,rest,k]of s.cons){const a=s.p[i],b=s.p[j],wa=s.w[i],wb=s.w[j],ws=wa+wb;if(!ws)continue;
+  const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],l=Math.hypot(dx,dy,dz);if(l<1e-9)continue;const c=(l-rest)/l*k/ws;
+  a[0]+=dx*c*wa;a[1]+=dy*c*wa;a[2]+=dz*c*wa;b[0]-=dx*c*wb;b[1]-=dy*c*wb;b[2]-=dz*c*wb}}
+function collidePts(s,groundY,cols,radius,fric){
+ for(let i=0;i<s.p.length;i++){if(!s.w[i])continue;const p=s.p[i];
+  if(p[1]<groundY+radius){p[1]=groundY+radius;const q=s.prev[i];q[0]+=(p[0]-q[0])*fric;q[2]+=(p[2]-q[2])*fric}
+  for(const c of cols){
+   if(c.shape==='sphere'){const d=V.sub(p,c.pos),l=V.len(d),r=c.r+radius;if(l<r){const n=l>1e-9?V.mul(d,1/l):UP,q=V.add(c.pos,V.mul(n,r));p[0]=q[0];p[1]=q[1];p[2]=q[2]}}
+   else{const l=toLocal(c,p);if(Math.abs(l[0])<c.h[0]+radius&&Math.abs(l[1])<c.h[1]+radius&&Math.abs(l[2])<c.h[2]+radius){let k=0,best=1e9;for(let a=0;a<3;a++){const pen=c.h[a]+radius-Math.abs(l[a]);if(pen<best){best=pen;k=a}}l[k]=Math.sign(l[k]||1)*(c.h[k]+radius);const w=toWorld(c,l);p[0]=w[0];p[1]=w[1];p[2]=w[2]}}}}}
+/* rope */
+function makeRope(o){
+ const n=clamp(Math.round(o.segments||20),2,80),a=o.a||[0,3,0],b=o.b||[3,3,0],P=[],w=[];
+ for(let i=0;i<=n;i++){const t=i/n;P.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t-Math.sin(t*Math.PI)*(o.slack||0),a[2]+(b[2]-a[2])*t]);w.push((i===0&&o.pinA!==false)||(i===n&&o.pinB!==false&&o.pinB!==0)?0:1)}
+ if(o.pinB===false||o.pinB===0)w[n]=1;
+ const s=ptSystem(P,w);for(let i=0;i<n;i++)addDist(s,i,i+1);s.kind='rope';s.radius=o.radius||.03;return s}
+/* cloth */
+function makeCloth(o){
+ const nx=clamp(Math.round(o.nx||16),2,40),nz=clamp(Math.round(o.nz||16),2,40),sx=o.sx||3,sz=o.sz||3,o0=o.origin||[0,3,0],P=[],w=[];
+ for(let i=0;i<=nx;i++)for(let j=0;j<=nz;j++){P.push([o0[0]+(i/nx-.5)*sx,o0[1],o0[2]+(j/nz-.5)*sz]);
+  const top=j===0,corner=(i===0||i===nx)&&j===0;w.push(o.pin==='top'&&top?0:o.pin==='corners'&&corner?0:o.pin==='four'&&(i===0||i===nx)&&(j===0||j===nz)?0:1)}
+ const s=ptSystem(P,w),id=(i,j)=>i*(nz+1)+j;
+ for(let i=0;i<=nx;i++)for(let j=0;j<=nz;j++){if(i<nx)addDist(s,id(i,j),id(i+1,j));if(j<nz)addDist(s,id(i,j),id(i,j+1));
+  if(i<nx&&j<nz){addDist(s,id(i,j),id(i+1,j+1),.8);addDist(s,id(i+1,j),id(i,j+1),.8)}if(i<nx-1)addDist(s,id(i,j),id(i+2,j),.3);if(j<nz-1)addDist(s,id(i,j),id(i,j+2),.3)}
+ s.kind='cloth';s.nx=nx;s.nz=nz;s.radius=.02;s.wind=o.wind||0;return s}
+/* soft body */
+function icoSoft(detail){
+ const t=(1+Math.sqrt(5))/2,P=[[-1,t,0],[1,t,0],[-1,-t,0],[1,-t,0],[0,-1,t],[0,1,t],[0,-1,-t],[0,1,-t],[t,0,-1],[t,0,1],[-t,0,-1],[-t,0,1]].map(V.norm);
+ let f=[0,11,5,0,5,1,0,1,7,0,7,10,0,10,11,1,5,9,5,11,4,11,10,2,10,7,6,7,1,8,3,9,4,3,4,2,3,2,6,3,6,8,3,8,9,4,9,5,2,4,11,6,2,10,8,6,7,9,8,1];
+ for(let k=0;k<detail;k++){const c=new Map(),nf=[],mid=(a,b)=>{const key=a<b?a+','+b:b+','+a;if(!c.has(key)){P.push(V.norm(V.mul(V.add(P[a],P[b]),.5)));c.set(key,P.length-1)}return c.get(key)};
+  for(let i=0;i<f.length;i+=3){const a=f[i],b=f[i+1],cc=f[i+2],ab=mid(a,b),bc=mid(b,cc),ca=mid(cc,a);nf.push(a,ab,ca,b,bc,ab,cc,ca,bc,ab,bc,ca)}f=nf}
+ return{P,f}}
+const volume=(P,f)=>{let v=0;for(let i=0;i<f.length;i+=3)v+=V.dot(P[f[i]],V.cross(P[f[i+1]],P[f[i+2]]))/6;return v};
+function makeSoft(o){
+ const ico=icoSoft(clamp(Math.round(o.detail===undefined?2:o.detail),1,3)),r=o.r||.7,c=o.center||[0,3,0],P=ico.P.map(p=>V.add(V.mul(p,r),c)),s=ptSystem(P,P.map(()=>1));
+ const seen=new Set();for(let i=0;i<ico.f.length;i+=3)for(let k=0;k<3;k++){const a=ico.f[i+k],b=ico.f[i+(k+1)%3],key=a<b?a+','+b:b+','+a;if(!seen.has(key)){seen.add(key);addDist(s,a,b)}}
+ s.kind='soft';s.faces=ico.f;s.v0=Math.abs(volume(P,ico.f));s.pressure=clamp(o.pressure===undefined?1.15:o.pressure,.5,2);s.radius=.02;return s}
+function volumeConstraint(s){
+ const P=s.p,f=s.faces,target=s.v0*s.pressure;let v=volume(P,f);const grad=P.map(()=>[0,0,0]);
+ for(let i=0;i<f.length;i+=3){const a=P[f[i]],b=P[f[i+1]],c=P[f[i+2]],ga=V.mul(V.cross(b,c),1/6),gb=V.mul(V.cross(c,a),1/6),gc=V.mul(V.cross(a,b),1/6);
+  for(const[k,gv]of[[f[i],ga],[f[i+1],gb],[f[i+2],gc]]){grad[k][0]+=gv[0];grad[k][1]+=gv[1];grad[k][2]+=gv[2]}}
+ let den=0;grad.forEach((gv,i)=>den+=s.w[i]*V.dot(gv,gv));if(den<1e-12)return;const lam=-(v-target)/den;
+ P.forEach((p,i)=>{p[0]+=s.w[i]*lam*grad[i][0];p[1]+=s.w[i]*lam*grad[i][1];p[2]+=s.w[i]*lam*grad[i][2]})}
+/* position-based fluid (low quality preview) */
+function makeFluid(o,rng){
+ const n=clamp(Math.round(o.count||300),20,800),box=o.box||{min:[-1.5,0,-1.5],max:[1.5,6,1.5]},d=Math.cbrt((o.fill?o.fill:1)*1/1)*0,h=o.h||.34,sp=h*.5;
+ const per=Math.max(1,Math.floor((box.max[0]-box.min[0]-.1)/sp)),perz=Math.max(1,Math.floor((box.max[2]-box.min[2]-.1)/sp)),P=[];
+ const start=o.start||[box.min[0]+.1,box.min[1]+.1,box.min[2]+.1];
+ for(let k=0;P.length<n;k++){const y=Math.floor(k/(per*perz)),r=k%(per*perz),x=r%per,z=Math.floor(r/per);P.push([start[0]+x*sp+(y%2)*sp*.25,start[1]+y*sp,start[2]+z*sp+(rng?(rng()-.5)*.01:0)])}
+ const s=ptSystem(P,P.map(()=>1));s.kind='fluid';s.h=h;s.box=box;s.rho0=0;return s}
+const W6=(r,h)=>r>=h?0:Math.pow(h*h-r*r,3)*315/(64*Math.PI*Math.pow(h,9)),gradW=(r,h)=>r>=h||r<1e-9?0:-45/(Math.PI*Math.pow(h,6))*(h-r)*(h-r);
+function stepFluid(s,dt,gravity){
+ const h=s.h,N=s.p.length,cell=h,grid=new Map(),key=(x,y,z)=>x+','+y+','+z;
+ for(let i=0;i<N;i++){const q=s.prev[i],p=s.p[i];q[0]=p[0];q[1]=p[1];q[2]=p[2];s.vel=s.vel||P0(N);const v=s.vel[i];v[0]+=gravity[0]*dt;v[1]+=gravity[1]*dt;v[2]+=gravity[2]*dt;p[0]+=v[0]*dt;p[1]+=v[1]*dt;p[2]+=v[2]*dt}
+ const clampBox=p=>{const b=s.box,m=.02;p[0]=clamp(p[0],b.min[0]+m,b.max[0]-m);p[1]=Math.max(p[1],b.min[1]+m);p[2]=clamp(p[2],b.min[2]+m,b.max[2]-m);if(p[1]>b.max[1]-m)p[1]=b.max[1]-m};
+ for(let it=0;it<4;it++){
+  grid.clear();for(let i=0;i<N;i++){const p=s.p[i],k=key(Math.floor(p[0]/cell),Math.floor(p[1]/cell),Math.floor(p[2]/cell));(grid.get(k)||grid.set(k,[]).get(k)).push(i)}
+  const nb=i=>{const p=s.p[i],cx=Math.floor(p[0]/cell),cy=Math.floor(p[1]/cell),cz=Math.floor(p[2]/cell),out=[];for(let x=-1;x<=1;x++)for(let y=-1;y<=1;y++)for(let z=-1;z<=1;z++){const l=grid.get(key(cx+x,cy+y,cz+z));if(l)for(const j of l)if(j!==i){const d=V.sub(p,s.p[j]),r=V.len(d);if(r<h)out.push([j,d,r])}}return out};
+  const nbs=new Array(N),lam=new Array(N);
+  for(let i=0;i<N;i++){const L=nbs[i]=nb(i);let rho=W6(0,h);for(const[,,r]of L)rho+=W6(r,h);const C=rho/s.rho0-1;let sum=0,gx=[0,0,0];
+   for(const[,d,r]of L){const gw=gradW(r,h)/s.rho0,gv=V.mul(d,gw/(r||1));sum+=V.dot(gv,gv);gx=V.add(gx,gv)}sum+=V.dot(gx,gx);lam[i]=C>0?-C/(sum+300):0}
+  const dp=P0(N);
+  for(let i=0;i<N;i++)for(const[j,d,r]of nbs[i]){const sc=lam[i]+lam[j]-.0001*Math.pow(W6(r,h)/W6(.2*h,h),4),gv=V.mul(d,gradW(r,h)/(r||1)/s.rho0*sc);dp[i][0]+=gv[0];dp[i][1]+=gv[1];dp[i][2]+=gv[2]}
+  for(let i=0;i<N;i++){const p=s.p[i];p[0]+=clamp(dp[i][0],-h*.25,h*.25);p[1]+=clamp(dp[i][1],-h*.25,h*.25);p[2]+=clamp(dp[i][2],-h*.25,h*.25);clampBox(p)}}
+ for(let i=0;i<N;i++){const p=s.p[i],q=s.prev[i],v=s.vel[i];v[0]=(p[0]-q[0])/dt*.995;v[1]=(p[1]-q[1])/dt*.995;v[2]=(p[2]-q[2])/dt*.995}}
+const P0=n=>Array.from({length:n},()=>[0,0,0]);
+function initFluid(s){let rho=0;const h=s.h,N=s.p.length,mid=Math.floor(N/2),p=s.p[mid];rho=W6(0,h);for(let j=0;j<N;j++){if(j===mid)continue;const r=V.len(V.sub(p,s.p[j]));rho+=W6(r,h)}s.rho0=rho*1.0;s.vel=P0(N)}
+/* ---------- world ---------- */
+function World(spec){
+ const w={g:spec.gravity||[0,-9.81,0],groundY:spec.groundY||0,bodies:[],cols:[],sys:[],t:0};
+ (spec.bodies||[]).forEach(o=>{const b=makeBody(o);(b.static?w.cols:w.bodies).push(b)});
+ (spec.statics||[]).forEach(o=>w.cols.push(makeBody({...o,static:true})));
+ const rng=spec.rng||(()=>.5);
+ (spec.ropes||[]).forEach(o=>{const s=makeRope(o);s.id=o.id;w.sys.push(s)});
+ (spec.cloths||[]).forEach(o=>{const s=makeCloth(o);s.id=o.id;w.sys.push(s)});
+ (spec.softs||[]).forEach(o=>{const s=makeSoft(o);s.id=o.id;w.sys.push(s)});
+ (spec.fluids||[]).forEach(o=>{const s=makeFluid(o,rng);s.id=o.id;initFluid(s);w.sys.push(s)});
+ return w}
+function stepWorld(w,dt){
+ const all=[...w.cols,...w.bodies];
+ for(const b of w.bodies){
+  b.v=V.add(b.v,V.mul(w.g,dt));b.v=V.mul(b.v,1-.01*dt*10);b.w=V.mul(b.w,1-.02*dt*10);
+  if(b.sleep>.6){b.v=[0,0,0];b.w=[0,0,0];continue}}
+ const cs=[];
+ for(const b of w.bodies){if(b.sleep>.6&&!w.bodies.some(o=>o!==b&&V.len(o.v)>.3))continue;contactsFor(null,b,w.groundY,cs)}
+ for(let i=0;i<w.bodies.length;i++){const a=w.bodies[i];for(let j=i+1;j<w.bodies.length;j++)contactsFor(a,w.bodies[j],w.groundY,cs);for(const c of w.cols)contactsFor(c,a,w.groundY,cs)}
+ const wakes=new Set();cs.forEach(c=>{wakes.add(c.b);if(c.a)wakes.add(c.a)});
+ solveContacts(cs,dt,14);
+ for(const b of w.bodies){
+  if(b.sleep>.6&&!wakes.has(b))continue;
+  b.pos=V.add(b.pos,V.mul(b.v,dt));const wl=V.len(b.w);if(wl>1e-9){const dq=qmul([...V.mul(b.w,Math.sin(wl*dt/2)/wl),Math.cos(wl*dt/2)],b.q);b.q=qnorm(dq)}
+  const slow=V.len(b.v)<.08&&V.len(b.w)<.12&&wakes.has(b);b.sleep=slow?b.sleep+dt:0;if(b.sleep>.6){b.v=[0,0,0];b.w=[0,0,0]}}
+ const cols=[...w.cols,...w.bodies];
+ for(const s of w.sys){
+  if(s.kind==='fluid'){stepFluid(s,dt,w.g);continue}
+  const force=s.kind==='cloth'&&s.wind?(i,p)=>{const t=w.t;return[s.wind*(Math.sin(t*1.7+p[2]*1.3)*.5+.5),0,s.wind*.3*Math.sin(t*2.3+p[0]*1.1)]}:null;
+  integratePts(s,dt,w.g,.995,force);
+  const it=s.kind==='soft'?10:s.kind==='cloth'?12:16;
+  for(let k=0;k<2;k++){solveDist(s,it/2);if(s.kind==='soft')volumeConstraint(s);collidePts(s,w.groundY,cols,s.radius,.5)}}
+ w.t+=dt}
+function simulate(spec,fps,frames,onFrame,sub=4){
+ const w=World(spec),dt=1/(fps*sub);
+ for(let f=0;f<frames;f++){for(let k=0;k<sub;k++)stepWorld(w,dt);onFrame&&onFrame(f,w)}
+ return w}
+/* bake: Float32 caches for bodies [x,y,z,rx,ry,rz] and systems [x,y,z...] */
+function bake(spec,fps,frames,o={}){
+ const w=World(spec),dt=1/(fps*(o.sub||4)),cache={fps,frames,bodies:{},systems:{}};
+ const bodies=w.bodies;bodies.forEach(b=>cache.bodies[b.id]=new Float32Array(frames*6));w.sys.forEach(s=>cache.systems[s.id]=new Float32Array(frames*s.p.length*3));
+ const it={frame:0,done:false,step(){
+  if(it.frame>=frames){it.done=true;return false}
+  for(let k=0;k<(o.sub||4);k++)stepWorld(w,dt);
+  const f=it.frame;bodies.forEach(b=>{const e=toEuler(b.q),a=cache.bodies[b.id];a.set([b.pos[0],b.pos[1],b.pos[2],e[0],e[1],e[2]],f*6)});
+  w.sys.forEach(s=>{const a=cache.systems[s.id];s.p.forEach((p,i)=>{a[(f*s.p.length+i)*3]=p[0];a[(f*s.p.length+i)*3+1]=p[1];a[(f*s.p.length+i)*3+2]=p[2]})});
+  it.frame++;return true},world:w,cache};
+ return it}
+/* ---------- shatter (low-quality destruction preview) ---------- */
+function clipPoly(poly,n,d){ // keep n·x <= d
+ const out=[];for(let i=0;i<poly.length;i++){const a=poly[i],b=poly[(i+1)%poly.length],da=V.dot(n,a)-d,db=V.dot(n,b)-d;
+  if(da<=0)out.push(a);if((da<0&&db>0)||(da>0&&db<0)){const t=da/(da-db);out.push(V.add(a,V.mul(V.sub(b,a),t)))}}return out}
+function cellMesh(center,others,half,mid){
+ let faces=[[[-1,-1,-1],[1,-1,-1],[1,-1,1],[-1,-1,1]],[[-1,1,-1],[-1,1,1],[1,1,1],[1,1,-1]],[[-1,-1,-1],[-1,1,-1],[1,1,-1],[1,-1,-1]],[[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]],[[-1,-1,-1],[-1,-1,1],[-1,1,1],[-1,1,-1]],[[1,-1,-1],[1,1,-1],[1,1,1],[1,-1,1]]].map(f=>f.map(p=>[mid[0]+p[0]*half[0],mid[1]+p[1]*half[1],mid[2]+p[2]*half[2]]));
+ for(const o of others){const n=V.norm(V.sub(o,center)),d=V.dot(n,V.mul(V.add(o,center),.5)),cap=[];
+  faces=faces.map(f=>{const c=clipPoly(f,n,d);c.forEach((p,i)=>{if(Math.abs(V.dot(n,p)-d)<1e-7)cap.push(p)});return c}).filter(f=>f.length>=3);
+  if(cap.length>=3){const u=[];cap.forEach(p=>{if(!u.some(q=>V.len(V.sub(p,q))<1e-6))u.push(p)});
+   if(u.length>=3){const c=V.mul(u.reduce((a,p)=>V.add(a,p),[0,0,0]),1/u.length),e1=V.norm(V.sub(u[0],c)),e2=V.cross(n,e1);u.sort((a,b)=>Math.atan2(V.dot(V.sub(a,c),e2),V.dot(V.sub(a,c),e1))-Math.atan2(V.dot(V.sub(b,c),e2),V.dot(V.sub(b,c),e1)));faces.push(u)}}}
+ const v=[],f=[];faces.forEach(poly=>{const b=v.length/3;poly.forEach(p=>v.push(...p));for(let i=1;i<poly.length-1;i++)f.push(b,b+i,b+i+1)});
+ // orient outward
+ let vol=0;for(let i=0;i<f.length;i+=3){const a=[v[f[i]*3],v[f[i]*3+1],v[f[i]*3+2]],b=[v[f[i+1]*3],v[f[i+1]*3+1],v[f[i+1]*3+2]],c=[v[f[i+2]*3],v[f[i+2]*3+1],v[f[i+2]*3+2]];vol+=V.dot(a,V.cross(b,c))}
+ if(vol<0)for(let i=0;i<f.length;i+=3)[f[i+1],f[i+2]]=[f[i+2],f[i+1]];return{v,f}}
+function shatter(mesh,count,rng){
+ if(!g.SolidTools)throw new Error('The solid-geometry module is missing');
+ if(mesh.f.length/3>3000)throw new Error('This object has too many triangles to shatter on a phone (limit 3,000).');
+ const lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];for(let i=0;i<mesh.v.length;i+=3)for(let k=0;k<3;k++){lo[k]=Math.min(lo[k],mesh.v[i+k]);hi[k]=Math.max(hi[k],mesh.v[i+k])}
+ const n=clamp(Math.round(count),2,16),seeds=[];for(let i=0;i<n;i++)seeds.push([lo[0]+(hi[0]-lo[0])*rng(),lo[1]+(hi[1]-lo[1])*rng(),lo[2]+(hi[2]-lo[2])*rng()]);
+ const big=Math.max(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2])*2+1,mid=[(lo[0]+hi[0])/2,(lo[1]+hi[1])/2,(lo[2]+hi[2])/2],out=[];
+ seeds.forEach((s,i)=>{const cell=cellMesh(s,seeds.filter((_,j)=>j!==i),[big,big,big],mid);
+  const hull=g.SolidTools.boolean(mesh,cell,'intersect');if(!hull||hull.f.length<12)return;
+  const c=[0,0,0];let cnt=0;const l=[1e9,1e9,1e9],h=[-1e9,-1e9,-1e9];for(let k=0;k<hull.v.length;k+=3){for(let a=0;a<3;a++){c[a]+=hull.v[k+a];l[a]=Math.min(l[a],hull.v[k+a]);h[a]=Math.max(h[a],hull.v[k+a])}cnt++}
+  const ctr=V.mul(c,1/cnt);for(let k=0;k<hull.v.length;k+=3){hull.v[k]-=ctr[0];hull.v[k+1]-=ctr[1];hull.v[k+2]-=ctr[2]}
+  out.push({mesh:{v:hull.v.map(x=>Math.round(x*1e4)/1e4),f:hull.f},center:ctr.map(x=>Math.round(x*1e4)/1e4),half:[(h[0]-l[0])/2,(h[1]-l[1])/2,(h[2]-l[2])/2]})});
+ return out}
+/* cache encoding for IndexedDB */
+function enc(f32){const u=new Uint8Array(f32.buffer,f32.byteOffset,f32.byteLength);let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return typeof btoa==='function'?btoa(s):Buffer.from(s,'binary').toString('base64')}
+function dec(b64){const s=typeof atob==='function'?atob(b64):Buffer.from(b64,'base64').toString('binary'),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return new Float32Array(u.buffer)}
+g.Physics={World,stepWorld,simulate,bake,shatter,makeBody,qeuler,toEuler,qrot,enc,dec,V,volume,icoSoft};
+if(typeof module!=='undefined')module.exports=g.Physics;
 })(typeof window==='undefined'?globalThis:window);
