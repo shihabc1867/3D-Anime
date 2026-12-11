@@ -69,8 +69,15 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--line);bord
 
 #procDlg{width:min(96vw,600px);max-height:92dvh;overflow:auto;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px}
 #procDlg .bad,#psmsg.bad{color:#ff7b7b}#procDlg input[type=number]{width:80px}#procDlg .row input[placeholder]{flex:1}
-
-#physDlg{width:min(96vw,580px);max-height:92dvh;overflow:auto;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px}
-#physDlg details{border:1px solid var(--line);border-radius:6px;margin:6px 0;padding:4px 8px}#physDlg summary{cursor:pointer;font-weight:600}
-#physDlg label{display:flex;gap:6px;align-items:center;margin:4px 0}#physDlg input[type=number],#physDlg select{flex:1;min-width:0}
-#phmsg{font-size:12px;color:var(--dim);margin-top:4px}
+#simDlg{width:min(96vw,560px);max-height:92dvh;overflow:auto;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:10px}
+#smbody{display:flex;flex-direction:column;gap:8px;margin:8px 0}
+#smbody details{border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+#smbody summary{cursor:pointer;font-weight:600}
+#smbody label{display:flex;gap:8px;align-items:center;margin:4px 0;min-height:36px}
+#smbody input[type=range]{flex:1;min-width:0}
+#smbody input[type=number],#smbody select{flex:1;min-width:0;min-height:36px}
+#smbody output{min-width:40px;text-align:right;font-variant-numeric:tabular-nums}
+#smbody progress{width:100%;height:14px;accent-color:var(--accent)}
+#smbody .cbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#smmsg{font-size:12px;color:var(--dim);min-height:18px;margin:4px 0}
+#smmsg.bad{color:#ff7b7b}
