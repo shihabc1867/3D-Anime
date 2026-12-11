@@ -36,7 +36,7 @@ function make(d){
  const m=new THREE.Mesh(d.mesh?build(d.mesh):TYPES[d.t][1](),new THREE.MeshStandardMaterial({color:d.c,roughness:.55}));
  m.position.fromArray(d.p);m.rotation.set(d.r[0],d.r[1],d.r[2]);m.scale.fromArray(d.s);
  if(d.o!==undefined){m.material.opacity=d.o;m.material.transparent=d.o<1}if(d.ro!==undefined)m.material.roughness=d.ro;
- m.userData={gen:d.gen&&typeof d.gen.gid==='string'&&d.gen.spec&&JSON.stringify(d.gen).length<40000?d.gen:undefined,script:d.script,proc:d.proc,phys:d.phys,vfx:d.vfx,mesh:d.mesh,t:d.t,n:d.n,keys:d.k||[],id:d.id||Date.now().toString(36)+Math.random().toString(36).slice(2,7),pid:d.pid||null,label:d.label||''};if(d.t==='camera'||LIGHTS.includes(d.t)){
+ m.userData={gen:d.gen&&typeof d.gen.gid==='string'&&d.gen.spec&&JSON.stringify(d.gen).length<40000?d.gen:undefined,script:d.script,proc:d.proc,sim:d.sim,vfx:d.vfx,sys:d.sys,mesh:d.mesh,t:d.t,n:d.n,keys:d.k||[],id:d.id||Date.now().toString(36)+Math.random().toString(36).slice(2,7),pid:d.pid||null,label:d.label||''};if(d.t==='camera'||LIGHTS.includes(d.t)){
   m.material.dispose();m.material=new THREE.MeshBasicMaterial({color:d.c,wireframe:true});
   if(d.t==='camera'){m.userData.cam=new THREE.PerspectiveCamera(50,1,.1,500);m.add(m.userData.cam)}
   else{const L={point:()=>new THREE.PointLight(d.c,1,30),sun:()=>new THREE.DirectionalLight(d.c,1),spot:()=>new THREE.SpotLight(d.c,1,40,.6,.3),hemi:()=>new THREE.HemisphereLight(d.c,'#30261c',1),ambient:()=>new THREE.AmbientLight(d.c,.5)},l=L[d.t]();l.position.set(0,0,0);m.add(l);
@@ -46,15 +46,15 @@ function make(d){
  if(d.mesh)m.material.side=THREE.DoubleSide;
  scene.add(m);items.push(m);if(window.Look){Look.applyMat(m);Look.applyLight(m)}return m}
 const pose=m=>({p:m.position.toArray(),r:[m.rotation.x,m.rotation.y,m.rotation.z],s:m.scale.toArray(),c:'#'+m.material.color.getHexString(),o:m.material.opacity,ro:m.material.roughness,w:m.userData.light?m.userData.power:undefined});
-const data=m=>Object.assign({mesh:m.userData.mesh,t:m.userData.t,n:m.userData.n,k:m.userData.keys,id:m.userData.id,pid:m.userData.pid,label:m.userData.label,power:m.userData.power,proc:m.userData.proc,phys:m.userData.phys||undefined,vfx:m.userData.vfx||undefined,script:m.userData.script||undefined,mat:m.userData.mat,lp:m.userData.lp,gen:m.userData.gen},pose(m));
+const data=m=>Object.assign({mesh:m.userData.mesh,t:m.userData.t,n:m.userData.n,k:m.userData.keys,id:m.userData.id,pid:m.userData.pid,label:m.userData.label,power:m.userData.power,proc:m.userData.proc,sim:m.userData.sim||undefined,vfx:m.userData.vfx||undefined,sys:m.userData.sys||undefined,script:m.userData.script||undefined,mat:m.userData.mat,lp:m.userData.lp,gen:m.userData.gen},pose(m));
 const camPose=()=>({g:target.toArray(),a:theta,b:phi,d:dist});
-const snap=()=>JSON.stringify({count,dur,fps,rs,re,camKeys,env:window.Look?Look.getEnv():undefined,physCfg:window.Physics?Physics.getConfig():undefined,vfxComp:window.VFX?VFX.getCompositing():undefined,sel:items.indexOf(sel),list:items.map(data)});
+const snap=()=>JSON.stringify({count,dur,fps,rs,re,camKeys,env:window.Look?Look.getEnv():undefined,sim:window.Sim&&Sim.getSettings?Sim.getSettings():undefined,sel:items.indexOf(sel),list:items.map(data)});
 function save(){Foundation.changed()}
 function remember(){const s=snap();future=[];$('#redo').disabled=true;if(history[history.length-1]!==s){history.push(s);if(history.length>50)history.shift()}$('#undo').disabled=false}
 function load(s){
  items.forEach(m=>{m.parent&&m.parent.remove(m);m.geometry.dispose();m.material.dispose()});items=[];
  const o=JSON.parse(s);count=o.count||0;dur=o.dur||5;fps=o.fps||24;rs=o.rs||0;re=Math.min(o.re||dur,dur);$('#fps').value=fps;$('#rs').value=rs;$('#re').value=re;camKeys=o.camKeys||[];
- o.list.forEach(make);items.forEach(link);$('#dur').value=dur;T=Math.min(T,dur);if(window.Look)Look.setEnv(o.env);if(window.VFX){VFX.disposeAll();if(o.vfxComp)VFX.setCompositing(o.vfxComp,scene);}if(window.Physics){Physics.invalidate();if(o.physCfg)Physics.setConfig(o.physCfg);}select(items[o.sel]||null)}
+ o.list.forEach(make);items.forEach(link);$('#dur').value=dur;T=Math.min(T,dur);if(window.Look)Look.setEnv(o.env);if(window.Sim){if(Sim.reset)Sim.reset();if(o.sim&&Sim.setSettings)Sim.setSettings(o.sim);}select(items[o.sel]||null)}
 
 const byId=id=>items.find(m=>m.userData.id===id);
 const nm=m=>(m.userData.script?'⚙ ':'')+(m.userData.label||TYPES[m.userData.t][0]+' '+m.userData.n);
@@ -223,9 +223,9 @@ function withMotion(fn){
   if(q.type==='osc')m.position.setComponent(i,m.position.getComponent(i)+q.amp*Math.sin(2*Math.PI*q.freq*T));
   if(q.type==='spin')m.rotation[q.axis]+=2*Math.PI*q.freq*T;
   if(q.type==='pulse')m.scale.multiplyScalar(1+q.amp*Math.sin(2*Math.PI*q.freq*T));return s});
- const phSaved=window.Physics?Physics.applyFrame(T,items,fps):[];
- if(window.VFX)VFX.evaluate(T,items,scene);
- try{fn()}finally{phSaved.forEach(([m,p,r])=>{m.position.copy(p);m.rotation.copy(r)});saved.forEach(([m,p,r,s])=>{m.position.copy(p);m.rotation.copy(r);m.scale.copy(s)})}}
+ const simSaved=items.filter(m=>m.userData.sim).map(m=>[m,m.position.clone(),m.rotation.clone(),m.scale.clone()]);
+ if(window.Sim&&typeof Sim.update==='function')Sim.update(T,items,scene,fps);
+ try{fn()}finally{simSaved.forEach(([m,p,r,s])=>{m.position.copy(p);m.rotation.copy(r);m.scale.copy(s)});saved.forEach(([m,p,r,s])=>{m.position.copy(p);m.rotation.copy(r);m.scale.copy(s)})}}
 $('#motion').onclick=()=>{if(!sel)return;
  const v=prompt('Motion: type,axis,amount,speed\nTypes: osc (sway), spin (turn), pulse (grow/shrink)\nExample: osc,y,0.5,1\nType "off" to remove',sel.userData.proc?[sel.userData.proc.type,sel.userData.proc.axis,sel.userData.proc.amp,sel.userData.proc.freq].join():'osc,y,0.5,1');
  if(v===null)return;remember();
@@ -488,7 +488,7 @@ home();size();$('#undo').disabled=true;$('#dur').value=dur;
 count=2;make({t:'box',n:1,c:'#5aa9ff',p:[-1.2,.5,0],r:[0,.4,0],s:[1,1,1]});select(make({t:'sphere',n:2,c:'#ffa53d',p:[1,.6,.5],r:[0,0,0],s:[1,1,1]}));
 apply();drawTrack();
 const hemiV=new THREE.Vector3();
-window.StudioCore={scene,renderer,get camera(){return camera},items:()=>items,sel:()=>sel,select:m=>select(m),outliner:()=>outliner(),drawTrack:()=>drawTrack(),dur:()=>dur,fps:()=>fps,remember:()=>remember(),save:()=>save()};
+window.StudioCore={scene,renderer,get camera(){return camera},items:()=>items,make:d=>make(d),select:m=>select(m),outliner:()=>outliner(),sel:()=>sel,remove:m=>{if(!m)return;if(ed&&ed.m===m)stopEdit();m.parent&&m.parent.remove(m);m.geometry&&m.geometry.dispose();m.material&&m.material.dispose();marks.delete(m.userData.id);const i=items.indexOf(m);if(i>=0)items.splice(i,1);if(sel===m)select(items[0]||null);else outliner()},remember:()=>remember(),save:()=>save()};
 const PRIM=['box','sphere','cylinder','cone','torus','plane','point','sun','camera'];
 const byLabel=()=>{const o={};items.forEach(m=>{let n=m.userData.label||TYPES[m.userData.t][0]+' '+m.userData.n;if(o[n])n+='#'+m.userData.n;o[n]=m});return o};
 let savedExport=null;
@@ -505,6 +505,7 @@ window.StudioAPI={
  setCamera(c){if(Array.isArray(c.target)&&c.target.length===3&&c.target.every(Number.isFinite))target.fromArray(c.target);
   if(Number.isFinite(c.theta))theta=c.theta;if(Number.isFinite(c.phi))phi=Math.max(.05,Math.min(3.09,c.phi));if(Number.isFinite(c.dist))dist=Math.max(1,Math.min(80,c.dist));cam()},
  keyFrame(names,t){const l=byLabel(),old=T;T=t;names.forEach(n=>{if(l[n])setKey(l[n].userData.keys,pose(l[n]))});T=old;drawTrack()},
+ keyPose(name,t,p){const m=typeof name==='string'?(byLabel()[name]||byId(name)):name;if(!m)return;const old=T;T=t;setKey(m.userData.keys,Object.assign(pose(m),p||{}));T=old;drawTrack()},
  summary(){const l=byLabel();return{fps,range:[rs,re],dur,camera:{theta,phi,dist,target:target.toArray()},objects:Object.entries(l).slice(0,300).map(([name,m])=>({name,type:m.userData.light?TYPES[m.userData.t][0].toLowerCase():m.userData.cam?'camera':(m.userData.mesh?'mesh':TYPES[m.userData.t][0]),position:m.position.toArray(),rotation:[m.rotation.x,m.rotation.y,m.rotation.z],scale:m.scale.toArray(),color:'#'+m.material.color.getHexString(),opacity:m.material.opacity,keys:m.userData.keys.length,script:!!m.userData.script}))}},
  addGenerated(parts,gid,spec,label,at){remember();const made=[];
   parts.forEach(pt=>made.push(make({t:'box',n:++count,label:label+' · '+pt.name,mesh:{v:pt.v,f:pt.f,s:pt.s},c:pt.color,o:pt.opacity,mat:{emis:pt.emis,emisI:pt.emisI},gen:{gid,spec},p:(at||[target.x,0,target.z]).slice(),r:[0,0,0],s:[1,1,1]})));
