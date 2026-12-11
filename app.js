@@ -626,6 +626,6 @@ let last=performance.now();
  if(viewCam&&!items.includes(viewCam.parent))look(null);
  items.forEach(m=>m.userData.light&&m.userData.light.color.copy(m.material.color));
  if(viewCam){viewCam.aspect=view.clientWidth/view.clientHeight||1;viewCam.updateProjectionMatrix()}
- outline.visible=!!sel&&!viewCam;if(gizmo){gizmo.visible=gizmo.enabled=!!sel&&!viewCam&&!ed}
+ if(!exporting){outline.visible=!!sel&&!viewCam;if(gizmo){gizmo.visible=gizmo.enabled=!!sel&&!viewCam&&!ed}}
  if(!exporting)withMotion(()=>renderer.render(scene,viewCam||camera))})(last);
 })();
