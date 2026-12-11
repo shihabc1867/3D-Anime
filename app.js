@@ -20,19 +20,22 @@ const TYPES={
  plane:['Floor',()=>new THREE.BoxGeometry(4,.05,4),.025],
  point:['Point light',()=>new THREE.SphereGeometry(.15,12,8),3],
  sun:['Sun light',()=>new THREE.OctahedronGeometry(.25),4],
- camera:['Camera',()=>new THREE.ConeGeometry(.25,.5,4).rotateX(Math.PI/2),1]
+ camera:['Camera',()=>new THREE.ConeGeometry(.25,.5,4).rotateX(Math.PI/2),1],
+ bone:['Bone',()=>boneGeo(.3),0]
 };
+// a bone: thin cone, base at the origin, pointing along local +Y
+function boneGeo(len){len=Number.isFinite(len)&&len>0?len:.3;return new THREE.ConeGeometry(Math.min(.05,len*.18),len,6).translate(0,len/2,0)}
 const KEY='studio-scene-v2';
 let items=[],sel=null,mode='position',viewCam=null,sym=false,ed=null,marks=new Set(),pp=[0,0,0],prev=null,history=[],future=[],count=0,gizmo=null,lock='All',snapOn=false,pivot='Object',start=null;
-let exporting=false,exportAspect=0,speed=1,dir=1,pingpong=false,clip=null,gch=0,T=0,dur=5,fps=24,rs=0,re=5,playing=false,camKeys=[],camFollow=true,auto=true,loop=true;
+let exporting=false,exportAspect=0,speed=1,dir=1,pingpong=false,clip=null,gch=0,T=0,dur=5,fps=24,rs=0,re=5,playing=false,camKeys=[],camFollow=true,auto=true,loop=true,markers=[],layers=[],curLayer=null;
 const target=new THREE.Vector3();let theta,phi,dist;
 
 /* ---- scene data ---- */
 function make(d){
- const m=new THREE.Mesh(d.mesh?build(d.mesh):TYPES[d.t][1](),new THREE.MeshStandardMaterial({color:d.c,roughness:.55}));
+ const m=new THREE.Mesh(d.mesh?build(d.mesh):d.t==='bone'?boneGeo(d.len):TYPES[d.t][1](),new THREE.MeshStandardMaterial({color:d.c,roughness:.55}));
  m.position.fromArray(d.p);m.rotation.set(d.r[0],d.r[1],d.r[2]);m.scale.fromArray(d.s);
  if(d.o!==undefined){m.material.opacity=d.o;m.material.transparent=d.o<1}if(d.ro!==undefined)m.material.roughness=d.ro;
- m.userData={script:d.script,proc:d.proc,mesh:d.mesh,t:d.t,n:d.n,keys:d.k||[],id:d.id||Date.now().toString(36)+Math.random().toString(36).slice(2,7),pid:d.pid||null,label:d.label||''};if(d.t==='point'||d.t==='sun'||d.t==='camera'){
+ m.userData={script:d.script,proc:d.proc,mesh:d.mesh,t:d.t,n:d.n,keys:d.k||[],lk:d.lk||{},id:d.id||Date.now().toString(36)+Math.random().toString(36).slice(2,7),pid:d.pid||null,label:d.label||'',len:d.t==='bone'?(Number.isFinite(d.len)&&d.len>0?d.len:.3):undefined,bone:d.bone,face:d.face,skin:d.skin};if(d.t==='bone'){m.material.depthTest=false;m.material.transparent=true;m.renderOrder=5}if(d.t==='point'||d.t==='sun'||d.t==='camera'){
   m.material.dispose();m.material=new THREE.MeshBasicMaterial({color:d.c,wireframe:true});
   if(d.t==='camera'){m.userData.cam=new THREE.PerspectiveCamera(50,1,.1,500);m.add(m.userData.cam)}
   else{const l=d.t==='point'?new THREE.PointLight(d.c,1,30):new THREE.DirectionalLight(d.c,1);l.position.set(0,0,0);m.add(l);
@@ -41,22 +44,23 @@ function make(d){
  if(d.mesh)m.material.side=THREE.DoubleSide;
  scene.add(m);items.push(m);return m}
 const pose=m=>({p:m.position.toArray(),r:[m.rotation.x,m.rotation.y,m.rotation.z],s:m.scale.toArray(),c:'#'+m.material.color.getHexString(),o:m.material.opacity,ro:m.material.roughness,w:m.userData.light?m.userData.power:undefined});
-const data=m=>Object.assign({mesh:m.userData.mesh,t:m.userData.t,n:m.userData.n,k:m.userData.keys,id:m.userData.id,pid:m.userData.pid,label:m.userData.label,power:m.userData.power,proc:m.userData.proc,script:m.userData.script||undefined},pose(m));
+const data=m=>Object.assign({script:m.userData.script||undefined,mesh:m.userData.mesh,t:m.userData.t,n:m.userData.n,k:m.userData.keys,lk:m.userData.lk,id:m.userData.id,pid:m.userData.pid,label:m.userData.label,power:m.userData.power,proc:m.userData.proc,len:m.userData.len,bone:m.userData.bone,face:m.userData.face,skin:m.userData.skin},pose(m));
 const camPose=()=>({g:target.toArray(),a:theta,b:phi,d:dist});
-const snap=()=>JSON.stringify({count,dur,fps,rs,re,camKeys,sel:items.indexOf(sel),list:items.map(data)});
+const snap=()=>JSON.stringify({count,dur,fps,rs,re,camKeys,markers,layers,curLayer,sel:items.indexOf(sel),list:items.map(data)});
 function save(){Foundation.changed()}
 function remember(){const s=snap();future=[];$('#redo').disabled=true;if(history[history.length-1]!==s){history.push(s);if(history.length>50)history.shift()}$('#undo').disabled=false}
 function load(s){
  items.forEach(m=>{m.parent&&m.parent.remove(m);m.geometry.dispose();m.material.dispose()});items=[];
- const o=JSON.parse(s);count=o.count||0;dur=o.dur||5;fps=o.fps||24;rs=o.rs||0;re=Math.min(o.re||dur,dur);$('#fps').value=fps;$('#rs').value=rs;$('#re').value=re;camKeys=o.camKeys||[];
- o.list.forEach(make);items.forEach(link);$('#dur').value=dur;T=Math.min(T,dur);select(items[o.sel]||null)}
+ const o=JSON.parse(s);count=o.count||0;dur=o.dur||5;fps=o.fps||24;rs=o.rs||0;re=Math.min(o.re||dur,dur);$('#fps').value=fps;$('#rs').value=rs;$('#re').value=re;camKeys=o.camKeys||[];markers=(o.markers||[]).slice().sort((x,y)=>x.t-y.t);layers=o.layers||[];curLayer=layers.some(l=>l.id===o.curLayer)?o.curLayer:null;
+ o.list.forEach(make);items.forEach(link);$('#dur').value=dur;T=Math.min(T,dur);layerBtn();if(window.Character)Character.afterLoad();select(items[o.sel]||null)}
 
 const byId=id=>items.find(m=>m.userData.id===id);
 const nm=m=>(m.userData.script?'⚙ ':'')+(m.userData.label||TYPES[m.userData.t][0]+' '+m.userData.n);
 const under=(m,a)=>{for(let i=0;m&&i<=items.length;i++){if(m===a)return true;m=byId(m.userData.pid)}return false};
 const depth=m=>{let d=0;while((m=byId(m.userData.pid))&&d<items.length)d++;return d};
 function link(m){const p=byId(m.userData.pid);if(p&&!under(p,m))p.add(m);else m.userData.pid=null}
-const locked=list=>{const k=list.some(m=>m.userData.keys.length);if(k)alert('Delete the child object\'s keyframes first. Changing its parent would break its animation.');return k};
+const animated=m=>m.userData.keys.length>0||Object.values(m.userData.lk||{}).some(k=>k.length>0);
+const locked=list=>{const k=list.some(animated);if(k)alert('Delete the child object\'s keyframes first. Changing its parent would break its animation.');return k};
 
 function build(d){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(MeshTools.flat(d),3));g.computeVertexNormals();return g}
 function drawParts(){
@@ -69,6 +73,8 @@ function stopEdit(){
  $('#editbar').hidden=true;$('#edit').classList.remove('on')}
 function startEdit(){
  if(!sel||sel.userData.cam||sel.userData.light)return alert('Select a mesh object first.');
+ if(sel.userData.skin)return alert('This mesh is bound to a rig. Unbind it first (Character dialog), then edit.');
+ if(sel.userData.t==='bone')return alert('Bones cannot be mesh-edited. Rotate them instead.');
  setPlay(false);const g=sel.geometry,d=sel.userData.mesh||MeshTools.weld(g.attributes.position.array,g.index&&g.index.array);
  ed={m:sel,data:d,ids:[],old:g,kind:'vertex',
   dots:new THREE.Points(new THREE.BufferGeometry(),new THREE.PointsMaterial({color:0xffffff,size:12,sizeAttenuation:false,depthTest:false})),
@@ -184,31 +190,39 @@ $('#objfile').onchange=async e=>{const file=e.target.files[0];e.target.value='';
  const mesh=file.size<5e6&&MeshTools.fromOBJ(await file.text());if(!mesh)return alert('This OBJ file is invalid or too large.');
  remember();select(make({t:'box',n:++count,label:file.name.slice(0,40),mesh,c:'#b0b7c3',p:[0,0,0],r:[0,0,0],s:[1,1,1]}));save()};
 
-/* ---- keyframes ---- */
-const CURVES=['smooth','linear','in','out','step'];
-const bez=(b,x)=>{let lo=0,hi=1,t=x;const f=(a,c,s)=>3*a*(1-s)*(1-s)*s+3*c*(1-s)*s*s+s**3;
- for(let i=0;i<30;i++){t=(lo+hi)/2;if(f(b[0],b[2],t)<x)lo=t;else hi=t}return f(b[1],b[3],t)};
-const curve=(e,x,b)=>e==='bezier'&&b?bez(b,x):e==='linear'?x:e==='in'?x*x:e==='out'?1-(1-x)*(1-x):e==='step'?0:x*x*(3-2*x);
+/* ---- keyframes, layers ---- */
+const {CURVES,sample,mix}=Anim;
 const tk=()=>Math.round(T*fps)/fps;
-function sample(k,t){
- if(t<=k[0].t)return[k[0],k[0],0];
- for(let i=1;i<k.length;i++)if(t<=k[i].t){const a=k[i-1],b=k[i];return[a,b,curve(a.e,(t-a.t)/((b.t-a.t)||1),a.bz)]}
- const l=k[k.length-1];return[l,l,0]}
-const mix=(a,b,f)=>a.map((v,i)=>v+(b[i]-v)*f);
-const cb=new THREE.Color();
+const layerById=id=>layers.find(l=>l.id===id);
+const layerName=()=>{const L=layerById(curLayer);return L?L.name:'Base'};
+// keys of the active layer for object m (Base = the object's main keys)
+function keysOf(m,make){
+ if(!curLayer)return m.userData.keys;
+ if(!m.userData.lk){if(!make)return[];m.userData.lk={}}
+ return m.userData.lk[curLayer]||(make?(m.userData.lk[curLayer]=[]):[])}
+const hasKeys=m=>keysOf(m).length>0;
+const evalPose=(m,t,upTo)=>m.userData.keys.length?Anim.compose(m.userData.keys,layers,m.userData.lk,t,upTo):null;
 function apply(){
- items.forEach(m=>{const k=m.userData.keys;if(!k.length)return;const[a,b,f]=sample(k,T);
-  m.position.fromArray(mix(a.p,b.p,f));const r=mix(a.r,b.r,f);m.rotation.set(r[0],r[1],r[2]);
-  m.scale.fromArray(mix(a.s,b.s,f));m.material.color.set(a.c).lerp(cb.set(b.c),f);
-  const sc=(n,d)=>{const x=a[n]===undefined?d:a[n],y=b[n]===undefined?d:b[n];return x+(y-x)*f};
-  if(a.o!==undefined||b.o!==undefined){m.material.opacity=sc('o',1);m.material.transparent=m.material.opacity<1}
-  if(a.ro!==undefined||b.ro!==undefined)m.material.roughness=sc('ro',.55);
-  if(m.userData.light&&(a.w!==undefined||b.w!==undefined))m.userData.power=m.userData.light.intensity=sc('w',1)});
+ items.forEach(m=>{const P=evalPose(m,T);if(!P)return;
+  m.position.fromArray(P.p);m.rotation.set(P.r[0],P.r[1],P.r[2]);m.scale.fromArray(P.s);m.material.color.set(P.c);
+  if(P.o!==undefined){m.material.opacity=P.o;m.material.transparent=P.o<1}
+  if(P.ro!==undefined)m.material.roughness=P.ro;
+  if(m.userData.light&&P.w!==undefined)m.userData.power=m.userData.light.intensity=P.w});
  if(camFollow&&camKeys.length){const[a,b,f]=sample(camKeys,T);target.fromArray(mix(a.g,b.g,f));[theta,phi,dist]=mix([a.a,a.b,a.d],[b.a,b.b,b.d],f);cam()}
+ if(window.Character)Character.update();
  if(sel)outline.setFromObject(sel)}
-function setKey(k,v){const t=tk(),i=k.findIndex(x=>Math.abs(x.t-t)<.5/fps);v.t=t;if(i>=0)k[i]=v;else{k.push(v);k.sort((a,b)=>a.t-b.t)}}
-function delKey(k){const i=k.findIndex(x=>Math.abs(x.t-T)<.5/fps);if(i>=0){k.splice(i,1);return true}return false}
-function touched(){if(sel&&auto&&sel.userData.keys.length)setKey(sel.userData.keys,pose(sel));save();drawTrack()}
+const setKey=(k,v)=>Anim.setKey(k,tk(),v,fps);
+const delKey=k=>Anim.delKey(k,T,fps);
+function ensureBase(m){if(!m.userData.keys.length)setKey(m.userData.keys,pose(m))}
+// key the object's current pose on the active layer (a layer stores what it must add or override)
+function setActiveKey(m){
+ if(!curLayer){setKey(m.userData.keys,pose(m));return true}
+ const L=layerById(curLayer);if(!L)return false;
+ if(L.mute||!(L.wt>0)){alert('This layer is muted or has weight 0, so a key would show nothing. Turn it on first.');return false}
+ ensureBase(m);const B=m.userData.keys,lk=m.userData.lk,i=layers.indexOf(L);
+ const below=Anim.compose(B,layers,lk,T,i-1),through=Anim.compose(B,layers,lk,T,i),full=Anim.compose(B,layers,lk,T);
+ setKey(keysOf(m,true),Anim.solveKey(below,Anim.retarget(through,full,pose(m)),L));return true}
+function touched(){if(sel&&auto&&hasKeys(sel))setActiveKey(sel);save();drawTrack()}
 
 const AX={x:0,y:1,z:2};
 function withMotion(fn){
@@ -229,7 +243,7 @@ $('#opacity').onclick=()=>{if(!sel)return;const v=Number(prompt('Opacity (0–1)
 $('#rough').onclick=()=>{if(!sel)return;const v=Number(prompt('Roughness (0–1)',sel.material.roughness));if(!(v>=0&&v<=1))return;
  remember();sel.material.roughness=v;touched()};
 $('#custom').onclick=()=>{
- const k=(sel&&sel.userData.keys.find(x=>Math.abs(x.t-T)<.5/fps))||camKeys.find(x=>Math.abs(x.t-T)<.5/fps);
+ const k=(sel&&keysOf(sel).find(x=>Math.abs(x.t-T)<.5/fps))||camKeys.find(x=>Math.abs(x.t-T)<.5/fps);
  if(!k)return alert('Move the timeline to a keyframe first.');
  const b=(prompt('Custom curve: x1,y1,x2,y2 (x values 0–1)\nExample: 0.4,0,0.2,1',(k.bz||[.4,0,.2,1]).join())||'').split(',').map(Number);
  if(b.length!==4||b.some(x=>!Number.isFinite(x))||b[0]<0||b[0]>1||b[2]<0||b[2]>1||b.some(x=>Math.abs(x)>3))return;
@@ -249,13 +263,15 @@ function drawDope(){
     remember();for(let i=keys.length-1;i>=0;i--)if(keys[i]!==k&&Math.abs(keys[i].t-nt)<.5/fps)keys.splice(i,1);
     k.t=nt;keys.sort((p,q)=>p.t-q.t);apply();save();drawTrack()}};t.appendChild(d)});
   r.appendChild(t);dope.appendChild(r)};
+ row('Markers',markers,'m',()=>{});
  row('Camera',camKeys,'c',()=>{});
- items.forEach(m=>row(nm(m),m.userData.keys,m===sel?'s':'',()=>select(m)))}
+ items.forEach(m=>{row(nm(m),m.userData.keys,m===sel?'s':'',()=>select(m));
+  layers.forEach(L=>{const k=m.userData.lk&&m.userData.lk[L.id];if(k&&k.length)row('↳ '+L.name,k,'l'+(m===sel?' s':''),()=>{select(m);curLayer=L.id;afterLayer()})})})}
 function drawGraph(){
  if(graph.hidden)return;
  const c=graph.getContext('2d'),w=graph.width=graph.clientWidth*2,h=graph.height=graph.clientHeight*2;c.clearRect(0,0,w,h);
- if(!sel||!sel.userData.keys.length){c.fillStyle='#8a93a3';c.font='24px sans-serif';c.fillText('Select an object with keyframes',20,50);return}
- const k=sel.userData.keys,N=120,F=['p','r','s'][gch],ch=[0,1,2].map(j=>Array.from({length:N+1},(_,i)=>{const[a,b,f]=sample(k,dur*i/N);return a[F][j]+(b[F][j]-a[F][j])*f}));
+ if(!sel||!keysOf(sel).length){c.fillStyle='#8a93a3';c.font='24px sans-serif';c.fillText('Select an object with keyframes',20,50);return}
+ const k=keysOf(sel),N=120,F=['p','r','s'][gch],ch=[0,1,2].map(j=>Array.from({length:N+1},(_,i)=>{const[a,b,f]=sample(k,dur*i/N);return a[F][j]+(b[F][j]-a[F][j])*f}));
  const all=ch.flat(),lo=Math.min(...all),hi=Math.max(...all),span=(hi-lo)||1,y=v=>h-12-(v-lo)/span*(h-24);
  ['#ff6b6b','#6bdc8b','#5aa9ff'].forEach((col,j)=>{c.strokeStyle=col;c.lineWidth=3;c.beginPath();ch[j].forEach((v,i)=>i?c.lineTo(i/N*w,y(v)):c.moveTo(0,y(v)));c.stroke()});
  c.fillStyle='#ffa53d';k.forEach(q=>{c.beginPath();c.arc(q.t/dur*w,h/2,7,0,7);c.fill()});
@@ -270,10 +286,10 @@ $('#pingpong').onclick=e=>{pingpong=!pingpong;e.currentTarget.classList.toggle('
 
 /* ---- key copy, paste, move ---- */
 const keyAt=k=>k.find(x=>Math.abs(x.t-T)<.5/fps);
-const keyList=()=>sel?sel.userData.keys:camKeys;
+const keyList=make=>sel?keysOf(sel,make):camKeys;
 $('#kcopy').onclick=()=>{const k=keyAt(keyList());if(!k)return alert('Move the timeline to a keyframe first.');clip=JSON.parse(JSON.stringify(k));$('#kpaste').disabled=false};
-$('#kpaste').onclick=()=>{if(!clip)return;const list=keyList();if(!!sel!==!clip.p)return alert(sel?'Camera keys can only be pasted on the camera.':'Object keys need an object selected.');
- remember();const k=JSON.parse(JSON.stringify(clip));setKey(list,k);apply();save();drawTrack()};
+$('#kpaste').onclick=()=>{if(!clip)return;const list=keyList(true);if(!!sel!==!clip.p)return alert(sel?'Camera keys can only be pasted on the camera.':'Object keys need an object selected.');
+ remember();if(sel)ensureBase(sel);const k=JSON.parse(JSON.stringify(clip));setKey(list,k);apply();save();drawTrack()};
 $('#kmove').onclick=()=>{const list=keyList(),k=keyAt(list);if(!k)return alert('Move the timeline to a keyframe first.');
  const t=Number(prompt('Move this key to time (seconds)',k.t));if(!(t>=0&&t<=dur))return;
  remember();const at=Math.round(t*fps)/fps;
@@ -283,7 +299,7 @@ $('#kshift').onclick=()=>{const list=keyList();if(!list.length)return;
  const d=Number(prompt('Shift all keys of this track by (seconds, can be negative)',0));if(!Number.isFinite(d)||!d)return;
  if(list.some(k=>k.t+d<0||k.t+d>dur))return alert('Some keys would move outside the animation length.');
  remember();list.forEach(k=>k.t=Math.round((k.t+d)*fps)/fps);apply();save();drawTrack()};
-$('#kvalue').onclick=()=>{const k=sel&&keyAt(sel.userData.keys);if(!k)return alert('Select an object and move the timeline to its keyframe.');
+$('#kvalue').onclick=()=>{const k=sel&&keyAt(keysOf(sel));if(!k)return alert('Select an object and move the timeline to its keyframe.');
  const f=['p','r','s'][gch],deg=gch===1,cur=k[f].map(x=>+(deg?x*180/Math.PI:x).toFixed(3)).join();
  const v=(prompt((['Position','Rotation (degrees)','Scale'][gch])+' x,y,z',cur)||'').split(',').map(Number);
  if(v.length!==3||v.some(x=>!Number.isFinite(x)||Math.abs(x)>1e4))return;
@@ -300,15 +316,69 @@ async function runSequence(){
  finally{loop=keep;seqOn=false;onEnd=null;$('#seq').textContent='Play all scenes'}}
 $('#seq').onclick=()=>runSequence().catch(e=>alert(e.message));
 
+/* ---- markers ---- */
+const EPS=()=>.5/fps;
+const markAt=t=>markers.find(M=>Math.abs(M.t-t)<EPS());
+function markTag(){const M=markAt(T);return M?' · ⚑ '+M.name:''}
+$('#madd').onclick=()=>{const t=tk(),ex=markAt(t);
+ const n=(prompt('Marker name',ex?ex.name:'Marker '+(markers.length+1))||'').trim().slice(0,40);if(!n)return;
+ remember();if(ex)ex.name=n;else{markers.push({t,name:n});markers.sort((x,y)=>x.t-y.t)}save();drawTrack()};
+$('#mdel').onclick=()=>{const M=markAt(T);if(!M)return alert('Move the timeline to a marker first.');remember();markers.splice(markers.indexOf(M),1);save();drawTrack()};
+const visibleMarks=()=>markers.filter(M=>M.t<=dur);
+$('#mprev').onclick=()=>{const M=Anim.prevMarker(visibleMarks(),T,EPS());if(M){setPlay(false);seek(M.t)}};
+$('#mnext').onclick=()=>{const M=Anim.nextMarker(visibleMarks(),T,EPS());if(M){setPlay(false);seek(M.t)}};
+$('#mrange').onclick=()=>{const r=Anim.rangeAround(visibleMarks(),T,EPS());
+ if(!r||r[1]-r[0]<.1)return alert('Put a marker before and a marker after the current time first.');
+ remember();rs=r[0];re=r[1];$('#rs').value=rs;$('#re').value=re;moveHead();save()};
+function renderMarkers(){const box=$('#mrows');box.textContent='';
+ if(!markers.length){const p=document.createElement('p');p.textContent='No markers yet. Move the timeline and press + Marker.';box.append(p)}
+ const btn=(t,fn)=>{const b=document.createElement('button');b.textContent=t;b.onclick=fn;return b};
+ markers.forEach(M=>{const r=document.createElement('div'),s=document.createElement('span');r.className='row';
+  s.textContent='⚑ '+M.name+' · '+M.t.toFixed(2)+' s';
+  r.append(s,btn('Go',()=>{setPlay(false);seek(M.t);$('#mdlg').close()}),
+   btn('Rename',()=>{const n=(prompt('Marker name',M.name)||'').trim().slice(0,40);if(!n)return;remember();M.name=n;save();drawTrack();renderMarkers()}),
+   btn('Delete',()=>{remember();markers.splice(markers.indexOf(M),1);save();drawTrack();renderMarkers()}));box.append(r)})}
+$('#mlist').onclick=()=>{renderMarkers();$('#mdlg').showModal()};
+$('#mclose').onclick=()=>$('#mdlg').close();
+
+/* ---- animation layers ---- */
+function layerBtn(){$('#layers').textContent='Layers: '+layerName();$('#layers').classList.toggle('on',!!curLayer)}
+function afterLayer(){layerBtn();refresh();drawTrack();if($('#ldlg').open)renderLayers()}
+function addLayer(mode){if(layers.length>=8)return alert('Up to 8 layers.');
+ const n=layers.reduce((x,l)=>Math.max(x,+l.id.slice(1)||0),0)+1;remember();
+ const L={id:'L'+n,name:(mode==='add'?'Additive ':'Override ')+n,wt:1,mode,mute:false};layers.push(L);curLayer=L.id;save();afterLayer()}
+function removeLayer(id){layers.splice(layers.findIndex(l=>l.id===id),1);
+ items.forEach(m=>{if(m.userData.lk)delete m.userData.lk[id]});if(curLayer===id)curLayer=null;apply();save();afterLayer()}
+function renderLayers(){const box=$('#lrows');box.textContent='';
+ const btn=(t,fn,on)=>{const b=document.createElement('button');b.textContent=t;b.onclick=fn;if(on)b.className='on';return b};
+ const hint=document.createElement('p');hint.textContent='Layers stack on the Base keys from bottom to top. Pick a layer, then pose and key objects as usual. Override blends toward the layer pose; Additive adds the layer movement on top.';box.append(hint);
+ const b0=document.createElement('div');b0.className='row';
+ const s0=document.createElement('span');s0.textContent='main keys of every object';
+ b0.append(btn('Base',()=>{curLayer=null;afterLayer()},!curLayer),s0);box.append(b0);
+ layers.forEach(L=>{const r=document.createElement('div');r.className='row';
+  const max=L.mode==='add'?2:1,kind=document.createElement('span'),w=document.createElement('input');
+  kind.textContent=L.mode==='add'?'Additive':'Override';
+  w.type='number';w.min=0;w.max=max;w.step=.05;w.value=L.wt;w.style.width='64px';w.setAttribute('aria-label',L.name+' weight');
+  w.onchange=()=>{const v=Number(w.value);if(!(v>=0&&v<=max)){w.value=L.wt;return}remember();L.wt=v;apply();save();renderLayers()};
+  r.append(btn(L.name,()=>{curLayer=L.id;afterLayer()},curLayer===L.id),kind,w,
+   btn(L.mute?'Muted':'Mute',()=>{remember();L.mute=!L.mute;apply();save();renderLayers()},L.mute),
+   btn('Rename',()=>{const n=(prompt('Layer name',L.name)||'').trim().slice(0,30);if(!n)return;remember();L.name=n;save();afterLayer()}),
+   btn('Delete',()=>{if(!confirm('Delete layer "'+L.name+'" and all its keyframes?'))return;remember();removeLayer(L.id)}));
+  box.append(r)})}
+$('#layers').onclick=()=>{renderLayers();$('#ldlg').showModal()};
+$('#ladd0').onclick=()=>addLayer('override');$('#ladd1').onclick=()=>addLayer('add');$('#lclose').onclick=()=>$('#ldlg').close();
+
 /* ---- timeline UI ---- */
 const track=$('#track'),head=$('#head');
 function drawTrack(){
  drawDope();drawGraph();
- track.querySelectorAll('.k').forEach(e=>e.remove());
+ track.querySelectorAll('.k,.mk').forEach(e=>e.remove());
  const add=(t,c)=>{const d=document.createElement('div');d.className='k'+c;d.style.left=(t/dur*100)+'%';track.appendChild(d)};
- if(sel)sel.userData.keys.forEach(k=>add(k.t,''));camKeys.forEach(k=>add(k.t,' c'));moveHead()}
+ if(sel)keysOf(sel).forEach(k=>add(k.t,''));camKeys.forEach(k=>add(k.t,' c'));
+ markers.forEach(M=>{if(M.t>dur)return;const d=document.createElement('div');d.className='mk';d.style.left=(M.t/dur*100)+'%';d.title=M.name;d.textContent=M.name.slice(0,4);track.appendChild(d)});
+ moveHead()}
 function moveHead(){
- drawGraph();head.style.left=(T/dur*100)+'%';$('#time').textContent=T.toFixed(2)+' s · frame '+Math.round(T*fps)+' / '+Math.round(dur*fps);
+ drawGraph();head.style.left=(T/dur*100)+'%';$('#time').textContent=T.toFixed(2)+' s · frame '+Math.round(T*fps)+' / '+Math.round(dur*fps)+markTag();
  const r=$('#range');r.style.left=(rs/dur*100)+'%';r.style.width=((re-rs)/dur*100)+'%'}
 function seek(t){T=Math.max(0,Math.min(dur,t));apply();moveHead();refresh()}
 let scrub=false;
@@ -320,8 +390,8 @@ function setPlay(p){
  if(p&&(T>=re&&dir>0||T<=rs&&dir<0||T<rs||T>re))T=dir<0?re:rs;playing=p;$('#play').textContent=p?'⏸ Pause':'▶ Play';
  if(!p){T=tk();apply();moveHead();refresh()}}
 $('#play').onclick=()=>setPlay(!playing);
-$('#key').onclick=()=>{if(!sel)return;remember();setKey(sel.userData.keys,pose(sel));save();drawTrack()};
-$('#unkey').onclick=()=>{if(!sel)return;remember();if(delKey(sel.userData.keys)){save();drawTrack()}};
+$('#key').onclick=()=>{if(!sel)return;remember();setActiveKey(sel);save();drawTrack()};
+$('#unkey').onclick=()=>{if(!sel)return;remember();if(delKey(keysOf(sel))){save();drawTrack()}};
 $('#ckey').onclick=()=>{remember();setKey(camKeys,camPose());save();drawTrack()};
 $('#cunkey').onclick=()=>{remember();if(delKey(camKeys)){save();drawTrack()}};
 $('#fps').onchange=e=>{remember();fps=+e.target.value;T=tk();apply();moveHead();save()};
@@ -329,11 +399,11 @@ const setRange=()=>{const a=Number($('#rs').value),b=Number($('#re').value);
  if(a>=0&&b<=dur&&b-a>=.1){remember();rs=a;re=b;moveHead();save()}$('#rs').value=rs;$('#re').value=re};
 $('#rs').onchange=$('#re').onchange=setRange;
 $('#curve').onclick=()=>{
- const k=(sel&&sel.userData.keys.find(x=>Math.abs(x.t-T)<.5/fps))||camKeys.find(x=>Math.abs(x.t-T)<.5/fps);
+ const k=(sel&&keysOf(sel).find(x=>Math.abs(x.t-T)<.5/fps))||camKeys.find(x=>Math.abs(x.t-T)<.5/fps);
  if(!k)return alert('Move the timeline to a keyframe first.');
  remember();k.e=CURVES[(CURVES.indexOf(k.e==='bezier'?'smooth':k.e||'smooth')+1)%CURVES.length];delete k.bz;save();$('#curve').textContent='Curve: '+k.e};
 const tog=(id,fn)=>$(id).onclick=e=>e.currentTarget.classList.toggle('on',fn());
-tog('#camfollow',()=>camFollow=!camFollow);tog('#auto',()=>auto=!auto);tog('#loop',()=>loop=!loop);
+tog('#camfollow',()=>camFollow=!camFollow);tog('#auto',()=>auto=!auto);tog('#ploop',()=>loop=!loop);
 $('#dur').onchange=e=>{const v=Math.round(+e.target.value);if(v>=1&&v<=120){remember();dur=v;save()}re=Math.min(re,dur);rs=Math.min(rs,re);e.target.value=dur;$('#rs').value=rs;$('#re').value=re;seek(Math.min(T,dur));drawTrack()};
 
 /* ---- object editing ---- */
@@ -354,7 +424,7 @@ function refresh(){
  if(sel){$('#color').value='#'+sel.material.color.getHexString();outline.setFromObject(sel)}
  outline.visible=!!sel;
  if(gizmo){if(sel)gizmo.attach(sel);else gizmo.detach()}
- info.innerHTML=sel?`Selected: <b>${nm(sel).replace(/[&<>]/g,c=>'&#'+c.charCodeAt(0)+';')}</b> · Keyframes: ${sel.userData.keys.length}`:'Tap an object to select it. Pick a time, pose it, then press ◆ Keyframe.'}
+ info.innerHTML=sel?`Selected: <b>${nm(sel).replace(/[&<>]/g,c=>'&#'+c.charCodeAt(0)+';')}</b> · Keyframes: ${keysOf(sel).length} · Layer: ${layerName().replace(/[&<>]/g,c=>'&#'+c.charCodeAt(0)+';')}`:'Tap an object to select it. Pick a time, pose it, then press ◆ Keyframe.'}
 function select(m){if(ed&&ed.m!==m)stopEdit();sel=m;refresh();drawTrack();outliner()}
 function outliner(){const o=$('#outliner');o.textContent='';items.forEach(m=>{const b=document.createElement('button');b.textContent='· '.repeat(depth(m))+nm(m)+(marks.has(m.userData.id)?' ✓':'');b.className=m===sel?'on':'';b.onclick=()=>select(m);o.appendChild(b)})}
 document.querySelectorAll('[data-toggle]').forEach(b=>b.onclick=()=>{const e=$('#'+b.dataset.toggle);e.hidden=!e.hidden;b.classList.toggle('on',!e.hidden)});
@@ -368,7 +438,8 @@ document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.datase
 let picking=false;
 $('#color').oninput=e=>{if(!sel)return;if(!picking){remember();picking=true}sel.material.color.set(e.target.value)};
 $('#color').onchange=()=>{picking=false;touched()};
-$('#dup').onclick=()=>{if(!sel)return;remember();const d=data(sel);d.n=++count;delete d.id;d.label='';d.p[0]+=1.2;d.k=d.k.map(k=>Object.assign({},k,{p:[k.p[0]+1.2,k.p[1],k.p[2]]}));const c=make(d);link(c);select(c);save()};
+$('#dup').onclick=()=>{if(!sel)return;remember();const d=data(sel);d.n=++count;delete d.id;d.label='';d.p[0]+=1.2;d.k=d.k.map(k=>Object.assign({},k,{p:[k.p[0]+1.2,k.p[1],k.p[2]]}));
+ d.lk=JSON.parse(JSON.stringify(d.lk||{}));for(const id in d.lk){const L=layerById(id);if(L&&L.mode==='add')continue;d.lk[id]=d.lk[id].map(k=>Object.assign({},k,{p:[k.p[0]+1.2,k.p[1],k.p[2]]}))}const c=make(d);link(c);select(c);save()};
 $('#del').onclick=()=>{if(!sel)return;const kids=items.filter(m=>m.userData.pid===sel.userData.id);if(locked(kids))return;remember();kids.forEach(m=>{scene.attach(m);m.userData.pid=null});sel.parent.remove(sel);sel.geometry.dispose();sel.material.dispose();items.splice(items.indexOf(sel),1);select(null);save()};
 function step(from,to){const s=from.pop();if(s){to.push(snap());load(s);apply();save()}$('#undo').disabled=!history.length;$('#redo').disabled=!future.length}
 $('#undo').onclick=()=>step(history,future);$('#redo').onclick=()=>step(future,history);
@@ -390,7 +461,7 @@ $('#look').onclick=()=>{if(viewCam)return look(null);if(!sel||!sel.userData.cam)
 const others=()=>items.filter(m=>{if(m===sel||!marks.has(m.userData.id))return false;
  for(let a=byId(m.userData.pid),i=0;a&&i<items.length;a=byId(a.userData.pid),i++)if(a===sel||marks.has(a.userData.id))return false;return true});
 function shift(m,d){m.position.copy(m.parent.worldToLocal(m.getWorldPosition(new THREE.Vector3()).add(d)))}
-function keyed(m){if(auto&&m.userData.keys.length)setKey(m.userData.keys,pose(m))}
+function keyed(m){if(auto&&hasKeys(m))setActiveKey(m)}
 $('#mark').onclick=()=>{if(!sel)return alert('Select an object first.');const id=sel.userData.id;if(!marks.delete(id))marks.add(id);outliner()};
 $('#align').onclick=()=>{if(!sel||!others().length)return alert('Mark other objects, then select the target object.');
  const a=(prompt('Align on which axis? x, y or z','x')||'').trim().toLowerCase();if(!['x','y','z'].includes(a))return;
@@ -479,7 +550,7 @@ count=2;make({t:'box',n:1,c:'#5aa9ff',p:[-1.2,.5,0],r:[0,.4,0],s:[1,1,1]});selec
 apply();drawTrack();
 const PRIM=['box','sphere','cylinder','cone','torus','plane','point','sun','camera'];
 const byLabel=()=>{const o={};items.forEach(m=>{let n=m.userData.label||TYPES[m.userData.t][0]+' '+m.userData.n;if(o[n])n+='#'+m.userData.n;o[n]=m});return o};
-let savedExport=null,bg0=null;
+let savedExport=null;
 window.StudioAPI={
  objs(){const o={};Object.entries(byLabel()).slice(0,600).forEach(([n,m])=>o[n]={p:m.position.toArray(),r:[m.rotation.x,m.rotation.y,m.rotation.z],s:m.scale.toArray(),c:'#'+m.material.color.getHexString(),o:m.material.opacity});return o},
  cameraState:()=>({theta,phi,dist,target:target.toArray()}),
@@ -502,26 +573,42 @@ window.StudioAPI={
  release(names){const l=byLabel();names.forEach(n=>{if(l[n])l[n].userData.script=undefined});outliner()},
  setTime(t){T=t;apply();moveHead()},
  beginExport(w,h,f){setPlay(false);if(ed)stopEdit();
-  savedExport={pr:renderer.getPixelRatio(),fps,vis:[gridH.visible,axesH.visible,outline.visible,gizmo?gizmo.visible:false],T,marks:items.filter(m=>m.userData.cam||m.userData.light).map(m=>[m,m.material.visible])};
+  savedExport={pr:renderer.getPixelRatio(),fps,vis:[gridH.visible,axesH.visible,outline.visible,gizmo?gizmo.visible:false],T,marks:items.filter(m=>m.userData.cam||m.userData.light||m.userData.t==='bone').map(m=>[m,m.material.visible])};
   exporting=true;exportAspect=w/h;fps=f;gridH.visible=axesH.visible=outline.visible=false;if(gizmo)gizmo.visible=gizmo.enabled=false;
   savedExport.marks.forEach(([m])=>m.material.visible=false);
   renderer.setPixelRatio(1);renderer.setSize(w,h,false);persp.aspect=w/h;persp.updateProjectionMatrix();cam()},
- renderFrame(){if(viewCam&&exportAspect){viewCam.aspect=exportAspect;viewCam.updateProjectionMatrix()}scene.updateMatrixWorld(true);withMotion(()=>renderer.render(scene,viewCam||camera));return renderer.domElement},
+ renderFrame(){if(window.Character)Character.update();scene.updateMatrixWorld(true);withMotion(()=>renderer.render(scene,viewCam||camera));return renderer.domElement},
  endExport(){if(!savedExport)return;const s=savedExport;savedExport=null;exporting=false;exportAspect=0;fps=s.fps;
   [gridH.visible,axesH.visible,outline.visible]=s.vis;if(gizmo)gizmo.enabled=true;s.marks.forEach(([m,v])=>m.material.visible=v);
   renderer.setPixelRatio(s.pr);T=s.T;size();apply();moveHead();refresh()},
- cameras(){return items.filter(m=>m.userData.cam).map(m=>m.userData.label||('Camera '+m.userData.n))},
- camIndex(){return viewCam?items.filter(m=>m.userData.cam).indexOf(viewCam.parent):-1},
- useCamera(k){const c=items.filter(m=>m.userData.cam);
-  if(exporting){viewCam=k>=0&&c[k]?c[k].userData.cam:null;if(viewCam){viewCam.aspect=exportAspect||1;viewCam.updateProjectionMatrix()}return k<0||!!c[k]}
-  if(k<0){if(viewCam)look(null);return true}if(!c[k])return false;look(c[k]);return true},
- markers(show){items.forEach(m=>{if(m.userData.cam||m.userData.light)m.material.visible=!!show&&m.userData.cam!==viewCam})},
- background(c){if(c){if(!bg0)bg0=scene.background;scene.background=new THREE.Color(c)}else if(bg0){scene.background=bg0;bg0=null}},
  remember:()=>remember(),commit:()=>{refresh();save()},playing:()=>playing,time:()=>T,fps:()=>fps,range:()=>[rs,re],seek:t=>{seek(t)}};
 function outlineRefresh(){if(sel)outline.setFromObject(sel)}
+/* ---- Phase 8: bridge used by character.js ---- */
+const StudioHost={
+ items:()=>items,byId,sel:()=>sel,marked:()=>items.filter(m=>marks.has(m.userData.id)),select:m=>select(m),
+ make:d=>{const m=make(d);link(m);return m},
+ remove:m=>{items.filter(c=>c.userData.pid===m.userData.id).forEach(c=>{c.userData.pid=null;scene.add(c)});
+  if(ed&&ed.m===m)stopEdit();m.parent&&m.parent.remove(m);m.geometry.dispose();marks.delete(m.userData.id);const i=items.indexOf(m);if(i>=0)items.splice(i,1);if(sel===m)select(items[0]||null)},
+ nextCount:()=>++count,remember:()=>remember(),commit:()=>{if(window.Character)Character.update();refresh();outliner();save();drawTrack()},touch:()=>{outlineRefresh();save()},
+ keyPose:(m,t)=>Anim.setKey(m.userData.keys,Math.round(t*fps)/fps,pose(m),fps),
+ clearKeys:m=>{m.userData.keys.length=0},hasKeys:m=>m.userData.keys.length>0,
+ setTime:t=>{T=Math.max(0,Math.min(dur,t));apply();moveHead()},time:()=>T,fps:()=>fps,range:()=>[rs,re],
+ extend:t=>{if(t>dur){dur=Math.min(120,Math.ceil(t));$('#dur').value=dur}},
+ cursor:()=>[target.x,target.z],editing:()=>!!ed,
+ positions:m=>{const a=m.geometry&&m.geometry.attributes&&m.geometry.attributes.position;return a&&a.array?Float32Array.from(a.array):null},
+ writePositions:(m,arr)=>{const a=m.geometry.attributes.position;a.array.set(arr);a.needsUpdate=true;m.geometry.computeVertexNormals();m.geometry.computeBoundingSphere();m.geometry.computeBoundingBox()},
+ setVisible:(m,v)=>{m.material.visible=!!v},
+ indices:m=>m.geometry&&m.geometry.index&&m.geometry.index.array?Array.from(m.geometry.index.array):null,
+ setRange:(a,b)=>{rs=Math.max(0,Math.min(a,dur));re=Math.max(rs,Math.min(b,dur));$('#rs').value=rs;$('#re').value=re;drawTrack()},
+ projectJson:()=>snap(),
+ loadProject:text=>{remember();setPlay(false);T=0;load(text);apply();drawTrack();save()},
+ removeByLabel:n=>{const m=byLabel()[n];if(m)StudioHost.remove(m);outliner()},
+ ask:t=>confirm(t),say:t=>{const e=$('#status');if(e)e.textContent=String(t).slice(0,120)}};
+window.StudioHost=StudioHost;
+if(window.Character)Character.init(StudioHost);
 Foundation.init({snap,types:Object.keys(TYPES),
  selected:()=>sel&&JSON.parse(JSON.stringify(data(sel))),
- add:o=>{if(!TYPES[o.t])return;remember();const d=JSON.parse(JSON.stringify(o));d.n=++count;d.k=[];delete d.id;delete d.pid;select(make(d));save()},
+ add:o=>{if(!TYPES[o.t])return;remember();const d=JSON.parse(JSON.stringify(o));d.n=++count;d.k=[];d.lk={};delete d.id;delete d.pid;select(make(d));save()},
  quality:q=>{renderer.setPixelRatio(Math.min(devicePixelRatio,q));size()},
  load:d=>{setPlay(false);T=0;load(d);apply();drawTrack()},
  clearHistory:()=>{history=[];future=[];$('#undo').disabled=$('#redo').disabled=true}});
@@ -534,9 +621,11 @@ let last=performance.now();
    else{T=end?re:rs;setPlay(false);if(onEnd)onEnd()}}
   apply();moveHead()}
  last=now;
+ if(window.Character&&!exporting)Character.update();
+ if(window.ProUI&&!exporting)ProUI.frame(now);
  if(viewCam&&!items.includes(viewCam.parent))look(null);
  items.forEach(m=>m.userData.light&&m.userData.light.color.copy(m.material.color));
- if(viewCam&&!exporting){viewCam.aspect=view.clientWidth/view.clientHeight||1;viewCam.updateProjectionMatrix()}
- if(!exporting){outline.visible=!!sel&&!viewCam;if(gizmo){gizmo.visible=gizmo.enabled=!!sel&&!viewCam&&!ed}}
+ if(viewCam){viewCam.aspect=view.clientWidth/view.clientHeight||1;viewCam.updateProjectionMatrix()}
+ outline.visible=!!sel&&!viewCam;if(gizmo){gizmo.visible=gizmo.enabled=!!sel&&!viewCam&&!ed}
  if(!exporting)withMotion(()=>renderer.render(scene,viewCam||camera))})(last);
 })();

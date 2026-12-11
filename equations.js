@@ -55,7 +55,7 @@ function surface(rhs,x0,x1,y0,y1,n=40){
  const f=parse(rhs,['x','y']);x0=num(x0,'x start');x1=num(x1,'x end');y0=num(y0,'y start');y1=num(y1,'y end');if(!(x1>x0&&y1>y0))throw new Error('End values must be larger than start values');
  const v=[],fc=[];
  for(let i=0;i<=n;i++)for(let j=0;j<=n;j++){const x=x0+(x1-x0)*i/n,y=y0+(y1-y0)*j/n,z=f({x,y});v.push(x,Number.isFinite(z)?z:0,y)}
- for(let i=0;i<n;i++)for(let j=0;j<n;j++){const a=i*(n+1)+j,b=a+1,c=a+n+1,d=c+1;fc.push(a,c,b,b,c,d)}
+ for(let i=0;i<n;i++)for(let j=0;j<n;j++){const a=i*(n+1)+j,b=a+1,c=a+n+1,d=c+1;fc.push(a,b,c,b,d,c)}
  return{v,f:fc}}
 function ode(spec){
  const names=spec.vars.map(v=>v.name);if(names.length<1||names.length>6)throw new Error('Use between 1 and 6 variables');
